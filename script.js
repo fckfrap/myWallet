@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.10";
+const VERSION="1.0.0-beta.11";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8","1.0.0-beta.9",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8","1.0.0-beta.9","1.0.0-beta.10",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -167,7 +167,7 @@ function showSection(id){
   $("mwBackLabel").textContent=WALLET_SECTIONS.has(id)?"Il mio wallet":id==="changelog"?"Impostazioni":"Home";
   $("mwSettings").hidden=false;$("mwSearch").hidden=false;$("mwSettings").classList.toggle("active",id==="settings");
   const screen=$(id);screen.classList.remove("mw-enter");
-  window.scrollTo(0,0);
+  $("mwScroll").scrollTop=0;
   document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===id));
   void screen.offsetWidth;screen.classList.add("mw-enter");
 
@@ -177,7 +177,7 @@ function showSection(id){
   if(id==="calendar")renderCalendar();if(id==="settings")renderSettings();
 }
 document.querySelectorAll(".mobile-nav-item").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.mobileTarget)));
-$("mwBack").onclick=()=>{if(currentSection==="settings"&&mwSettingsTab!=="root"){mwSettingsTab="root";renderSettings();return}showSection(WALLET_SECTIONS.has(currentSection)?"wallet":currentSection==="changelog"?"settings":"dashboard")};
+$("mwBack").onclick=()=>{if(currentSection==="settings"&&mwSettingsTab!=="root"){mwSettingsTab="root";renderSettings();$("mwScroll").scrollTop=0;return}showSection(WALLET_SECTIONS.has(currentSection)?"wallet":currentSection==="changelog"?"settings":"dashboard")};
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.go)));
 
 
@@ -409,6 +409,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 11","Layout e aree sicure",["Intestazione fissa, scorrimento interno e barra inferiore indipendenti","Footer separato e ritorno all’inizio dei menu"]],
     ["1.0.0 Beta 10","Calendario condiviso",["Layout e componenti calendario ripresi da myGarage","Vista mensile e settimanale, legenda e movimenti"]],
     ["1.0.0 Beta 9","Aggiornamenti PWA",["Verifica manuale degli aggiornamenti dalle informazioni","Ricarica della versione online senza cancellare i dati locali"]],
     ["1.0.0 Beta 8","Layout condiviso",["Intestazione, saluto, barra inferiore e impostazioni allineati a myGarage","Luci nella scheda principale e azioni non flottanti"]],
@@ -562,7 +563,7 @@ function mwEaster(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),
 function mwTheme(){document.body.classList.toggle("dark",!!state.settings.dark);const d=new Date(),m=d.getMonth()+1,n=d.getDate(),delta=(Date.UTC(d.getFullYear(),m-1,n)-mwEaster(d.getFullYear()))/86400000;let season="";if(state.settings.season!==false){if(m===11&&n>=28||m===12&&n<31)season="christmas";else if(m===12&&n===31||m===1&&n<=2)season="newyear";else if(m===10&&n>=24)season="halloween";else if(delta>=-7&&delta<=1)season="easter"}document.documentElement.dataset.season=season;const meta=document.querySelector("meta[name=theme-color]");if(meta)meta.content=season==="christmas"?(state.settings.dark?"#101715":"#f5f4ed"):state.settings.dark?"#101214":"#f3f5f7";document.documentElement.dataset.palette=state.settings.season!==false?"emerald":state.settings.palette||"emerald";document.querySelectorAll(".mw-season-mark").forEach(el=>el.textContent=({halloween:"🎃",easter:"🥚",newyear:"✦"})[season]||"");if($("mwSeason")){$("mwSeason").checked=state.settings.season!==false;$("mwPalette").value=state.settings.palette||"emerald";$("mwPalette").disabled=state.settings.season!==false;$("mwSeasonStatus").textContent=season?"Tema "+({christmas:"Natale",newyear:"Capodanno",halloween:"Halloween",easter:"Pasqua"})[season]+" attivo":state.settings.season!==false?"Temi automatici abilitati · palette bloccata":"Temi automatici disattivati"}}
 $("mwSeason").onchange=()=>{state.settings.season=$("mwSeason").checked;save();mwTheme()};$("mwPalette").onchange=()=>{state.settings.palette=$("mwPalette").value;save();mwTheme()};$("mwSearch").onclick=()=>{showSection("transactions");const filters=$("txSearch").closest("details");if(filters)filters.open=true;$("txSearch").focus()};mwTheme();window.addEventListener("pageshow",mwTheme);document.addEventListener("visibilitychange",()=>{if(!document.hidden)mwTheme()});setInterval(mwTheme,60000);
 $("mwQuick").onclick=()=>{if(isLocked())return;openModal('<h2>Nuova operazione</h2><p class="modal-sub">Cosa vuoi aggiungere?</p><div class="pwa-add-menu"><button class="btn danger full" id="mwAddExpense">Spesa</button><button class="btn income-btn full" id="mwAddIncome">Entrata</button><button class="btn primary full" id="mwAddRecurring">Ricorrente</button></div>');$("mwAddExpense").onclick=()=>openTransaction(null,"expense");$("mwAddIncome").onclick=()=>openTransaction(null,"income");$("mwAddRecurring").onclick=()=>openRecurring()};
-document.querySelectorAll("[data-settings-tab]").forEach(b=>b.onclick=()=>{mwSettingsTab=b.dataset.settingsTab;renderSettings();window.scrollTo(0,0)});
+document.querySelectorAll("[data-settings-tab]").forEach(b=>b.onclick=()=>{mwSettingsTab=b.dataset.settingsTab;renderSettings();$("mwScroll").scrollTop=0});
 for(const [id,key] of [["mwShowCharts","showCharts"],["mwShowRecent","showRecent"],["mwShowForecast","showForecast"]])$(id).onchange=()=>{state.settings[key]=$(id).checked;save();renderSettings()};
 $("mwProfileEdit").onclick=()=>{const n=prompt("Nome del profilo",state.settings.profileName||"");if(n!==null){state.settings.profileName=n.trim().slice(0,50);save();renderSettings();renderDashboard()}};
 $("mwClearFilters").onclick=()=>{for(const id of ["txSearch","txFrom","txTo"])$(id).value="";for(const id of ["txType","txAccount","txCategory"])$(id).value="all";renderTransactions()};

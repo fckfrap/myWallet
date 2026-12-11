@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.11";
+const VERSION="1.0.0-beta.12";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8","1.0.0-beta.9","1.0.0-beta.10",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8","1.0.0-beta.9","1.0.0-beta.10","1.0.0-beta.11",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -191,8 +191,9 @@ function monthForecast(){
   const avgDaily=day?exp/day:0, projected=exp+avgDaily*Math.max(0,days-day);
   return {projected,forecastBalance:totalBalance()+futureRec-(projected-exp),inc,exp,daysLeft:days-day};
 }
+function mwUpdateGreeting(){const hour=new Date().getHours(),morning=hour>=6&&hour<12,afternoon=hour>=12&&hour<18;const greeting=morning?"Buongiorno":afternoon?"Buon pomeriggio":"Buonasera";$("mwGreeting").textContent=greeting+(state.settings.profileName?", "+state.settings.profileName:"");const shape=morning?'<path d="M3 18h18M6 15a6 6 0 0 1 12 0M12 3v3M4.2 8.2l2 2M19.8 8.2l-2 2"/>':afternoon?'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>':'<path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/>';$("mwGreetingIcon").innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+shape+'</svg>'}
 function renderDashboard(){
-  const hour=new Date().getHours(),greeting=hour<5?"Buonanotte":hour<13?"Buongiorno":hour<18?"Buon pomeriggio":"Buonasera";$("mwGreeting").textContent=greeting+(state.settings.profileName?", "+state.settings.profileName:"");
+  mwUpdateGreeting();$("mwAccountSummary").textContent=state.accounts.length===1?state.accounts[0].name:state.accounts.length+" conti e portafogli";
   const mt=monthTransactions(), pm=monthTransactions(-1), inc=income(mt), exp=expense(mt), sav=inc-exp;
 
   $("totalBalance").textContent=money(totalBalance());
@@ -201,8 +202,8 @@ function renderDashboard(){
   const pi=income(pm),pe=expense(pm);
   $("incomeCompare").textContent=compareText(inc,pi);
   $("expenseCompare").textContent=compareText(exp,pe);
-  $("balanceTrend").textContent=sav>=0?"✓ Risparmio positivo":"⚠ Mese in negativo";
-  $("balanceTrend").className=sav>=0?"positive":"negative";
+  $("balanceTrend").textContent=sav>0?"✓ Risparmio positivo":sav===0?"Saldo mensile in pareggio":"⚠ Mese in negativo";
+  $("balanceTrend").className=sav>0?"positive":sav===0?"muted":"negative";
   $("balanceMonth").textContent=monthLabel(new Date());
   $("miniAccounts").innerHTML=state.accounts.slice(0,3).map(a=>`<span>${esc(a.icon||"💳")} ${esc(a.name)} <b>${money(accountBalance(a.id))}</b></span>`).join("");
   renderMonthlyChart();renderDonut();renderUpcoming();renderRecent();renderInsight();renderForecast();renderSubscriptionSummary();
@@ -409,6 +410,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 12","Home coordinata con myGarage",["Conti, avvisi e nuovo movimento in primo piano","Riepilogo finanziario unificato nella scheda principale","Saluto dinamico e decorazioni stagionali"]],
     ["1.0.0 Beta 11","Layout e aree sicure",["Intestazione fissa, scorrimento interno e barra inferiore indipendenti","Footer separato e ritorno all’inizio dei menu"]],
     ["1.0.0 Beta 10","Calendario condiviso",["Layout e componenti calendario ripresi da myGarage","Vista mensile e settimanale, legenda e movimenti"]],
     ["1.0.0 Beta 9","Aggiornamenti PWA",["Verifica manuale degli aggiornamenti dalle informazioni","Ricarica della versione online senza cancellare i dati locali"]],
@@ -574,3 +576,5 @@ const mwSplashStart=Date.now();const mwReduced=window.matchMedia?.("(prefers-red
 /* Explicit update check: bypass HTTP and app-shell caches; never clear localStorage. */
 async function mwCheckForUpdate(){const button=$("mwCheckUpdate"),status=$("mwUpdateStatus");button.disabled=true;button.textContent="Verifica in corso…";status.textContent="Controllo della versione online…";try{const url=new URL("./version.json",location.href);url.searchParams.set("_",Date.now());const res=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!res.ok)throw Error("Versione non disponibile");const info=await res.json();if(typeof info.version!=="string"||!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(info.version))throw Error("Versione non valida");const newer=info.version!==VERSION;status.textContent=newer?"Disponibile "+info.version+". Preparazione aggiornamento…":"Versione già aggiornata. Ricarico l’app…";if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg){await reg.update();const worker=reg.installing||reg.waiting;if(worker&&worker.state!=="activated"){await new Promise((resolve,reject)=>{let timer;const done=(error)=>{clearTimeout(timer);worker.removeEventListener("statechange",change);error?reject(error):resolve()};const change=()=>{if(worker.state==="activated")done();else if(worker.state==="redundant")done(Error("Installazione non riuscita"));else if(worker.state==="installed")worker.postMessage({type:"SKIP_WAITING"})};timer=setTimeout(()=>done(Error("Aggiornamento non completato")),20000);worker.addEventListener("statechange",change);change()})}}}const target=new URL("./",location.href);target.searchParams.set("refresh",Date.now());location.replace(target.href)}catch(e){console.warn(e);status.textContent="Verifica non completata. Controlla la connessione e riprova.";button.disabled=false;button.textContent="Verifica aggiornamento"}}
 $("mwCheckUpdate").addEventListener("click",mwCheckForUpdate);
+
+$("mwHomeAdd").onclick=()=>$("mwQuick").click();document.addEventListener("visibilitychange",()=>{if(!document.hidden)mwUpdateGreeting()});setInterval(()=>{if(!document.hidden)mwUpdateGreeting()},60000);

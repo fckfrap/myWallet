@@ -1,13 +1,11 @@
-const CACHE_NAME = "mywallet-v1-beta-1";
+const CACHE_NAME = "mywallet-v1-beta-2";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
   "./script.js",
   "./manifest.json",
-  "./logo.svg",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./logo.svg"
 ];
 
 self.addEventListener("install", event => {

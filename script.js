@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.1";
+const VERSION="1.0.0-beta.2";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -30,7 +30,7 @@ function defaultState(){
     receipts:[],
     netWorthHistory:[],
     categories:JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
-    settings:{dark:true,pinHash:"",autoLock:0},
+    settings:{dark:true,season:true,palette:"emerald",pinHash:"",autoLock:0},
     meta:{lastGenerated:{}}
   };
 }
@@ -178,6 +178,8 @@ const TITLES={
 function showSection(id){
   if(!TITLES[id]||!$(id))return;
   currentSection=id;
+  $("mwBack")?.classList.toggle("hidden",id==="dashboard");
+  const screen=$(id);screen.classList.remove("mw-enter");void screen.offsetWidth;screen.classList.add("mw-enter");
   window.scrollTo(0,0);
   document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===id));
   document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.section===id));
@@ -429,7 +431,7 @@ function buildAlerts(){
 function renderAlerts(){
   const a=buildAlerts();$("alertsList").innerHTML=a.length?a.map(x=>`<div class="alert-card ${x.level}"><div class="alert-icon">${x.level==="danger"?"⚠":x.level==="warn"?"!":"i"}</div><div><strong>${esc(x.title)}</strong><p>${esc(x.text)}</p></div></div>`).join(""):"<div class='empty large'>✓ Nessun avviso. La situazione sembra sotto controllo.</div>";
 }
-function updateBadge(){const n=buildAlerts().length;$("alertBadge").textContent=n;$("alertBadge").classList.toggle("hidden",!n)}
+function updateBadge(){const n=buildAlerts().length;if($("mwAlertCount"))$("mwAlertCount").textContent=n?`${n} avvisi da controllare`:"Nessun avviso";$("alertBadge").textContent=n;$("alertBadge").classList.toggle("hidden",!n)}
 
 function renderCategories(){
   const rows=[...state.categories.expense.map(x=>({type:"expense",name:x[0],icon:x[1]})),...state.categories.income.map(x=>({type:"income",name:x[0],icon:x[1]}))];
@@ -439,6 +441,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 2","Interfaccia coordinata",["Menu, animazioni, logo e temi stagionali ispirati a myGarage"]],
     ["1.0.0 Beta 1","myWallet: architettura locale",["Dati separati dalla versione precedente","Nessun account o sincronizzazione cloud","Interfaccia mobile con tema smeraldo"]],
     ["7.3.0","Storico Gestione Spese",["Accesso tramite account Supabase","Sincronizzazione dei dati finanziari tra dispositivi","Salvataggio locale mantenuto come cache e fallback","Gestione account dalle Impostazioni","PIN e blocco automatico mantenuti locali"]],
     ["7.2.6","Correzione installazione PWA",["Corretto il pulsante Installa Gestione Spese nelle Impostazioni","Su iPhone e iPad il pulsante mostra una guida passo passo per Aggiungi alla schermata Home","Su browser compatibili mantiene l’installazione nativa tramite beforeinstallprompt","Aggiunta una procedura di fallback quando il browser non espone il comando di installazione"]],
@@ -463,6 +466,7 @@ function renderChangelog(){
   ].map((v,i)=>`<article class="timeline-item ${i===0?"current":""}"><div class="timeline-dot"></div><div class="timeline-card"><div class="timeline-head"><span class="version-pill">${v[0]}</span>${i===0?"<b>VERSIONE ATTUALE</b>":""}</div><h3>${v[1]}</h3><ul>${v[2].map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div></article>`).join("");
 }
 function renderSettings(){
+  mwTheme();
   $("pinStatus").textContent=state.settings.pinHash?"PIN attivo":"PIN non attivo";
   $("pinToggle").textContent=state.settings.pinHash?"Cambia/Rimuovi PIN":"Configura PIN";
   $("autoLock").value=String(state.settings.autoLock||0);$("themeSelect").value=state.settings.dark?"dark":"light";
@@ -594,4 +598,7 @@ async function init(){
   if(state.settings.pinHash)showLock();
   else {$("app").classList.remove("hidden");renderAll()}
 }
-init();
+function mwEaster(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return Date.UTC(y,Math.floor(n/31)-1,n%31+1)}
+function mwTheme(){const d=new Date(),m=d.getMonth()+1,n=d.getDate(),delta=(Date.UTC(d.getFullYear(),m-1,n)-mwEaster(d.getFullYear()))/86400000;let season="";if(state.settings.season!==false){if(m===11&&n>=28||m===12&&n<31)season="christmas";else if(m===12&&n===31||m===1&&n<=2)season="newyear";else if(m===10&&n>=24)season="halloween";else if(delta>=-7&&delta<=1)season="easter"}document.documentElement.dataset.season=season;document.documentElement.dataset.palette=state.settings.season!==false?"emerald":state.settings.palette||"emerald";document.querySelectorAll(".mw-season-mark").forEach(el=>el.textContent=({halloween:"🎃",easter:"🥚",newyear:"✦"})[season]||"");if($("mwSeason")){$("mwSeason").checked=state.settings.season!==false;$("mwPalette").value=state.settings.palette||"emerald";$("mwPalette").disabled=state.settings.season!==false;$("mwSeasonStatus").textContent=season?"Tema "+({christmas:"Natale",newyear:"Capodanno",halloween:"Halloween",easter:"Pasqua"})[season]+" attivo":state.settings.season!==false?"Temi automatici abilitati · palette bloccata":"Temi automatici disattivati"}}
+$("mwSeason").onchange=()=>{state.settings.season=$("mwSeason").checked;save();mwTheme()};$("mwPalette").onchange=()=>{state.settings.palette=$("mwPalette").value;save();mwTheme()};$("mwSearch").onclick=()=>{showSection("transactions");$("txSearch").focus()};mwTheme();window.addEventListener("pageshow",mwTheme);document.addEventListener("visibilitychange",()=>{if(!document.hidden)mwTheme()});setInterval(mwTheme,60000);
+init();setTimeout(()=>{$("mwSplash").classList.add("mw-splash-done");setTimeout(()=>$("mwSplash").hidden=true,250)},650);

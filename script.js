@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.8";
+const VERSION="1.0.0-beta.9";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -417,6 +417,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 9","Aggiornamenti PWA",["Verifica manuale degli aggiornamenti dalle informazioni","Ricarica della versione online senza cancellare i dati locali"]],
     ["1.0.0 Beta 8","Layout condiviso",["Intestazione, saluto, barra inferiore e impostazioni allineati a myGarage","Luci nella scheda principale e azioni non flottanti"]],
     ["1.0.0 Beta 7","Navigazione come myGarage",["Tre voci nella barra inferiore","Menu finanziari raccolti in Il mio wallet","Impostazioni dalla Home"]],
     ["1.0.0 Beta 6","Nuova identità visiva",["Logo vettoriale compatto senza deformazioni","Cappellino integrato sulla lettera t","Icona coordinata"]],
@@ -575,3 +576,7 @@ $("mwClearFilters").onclick=()=>{for(const id of ["txSearch","txFrom","txTo"])$(
 $("mwBackupHistory").onclick=()=>{let arr=[];try{arr=JSON.parse(localStorage.getItem(BACKUP_KEY)||"[]")}catch{}openModal("<h2>Backup precedenti</h2>"+(arr.length?arr.map((b,i)=>'<div class="mw-backup-row"><span>'+esc(new Date(b.at).toLocaleString("it-IT"))+'</span><button class="btn secondary" data-restore="'+i+'">Ripristina</button></div>').join(""):"<p>Nessun backup disponibile.</p>"));$("modalContent").querySelectorAll("[data-restore]").forEach(b=>b.onclick=()=>{if(!confirm("Ripristinare il backup selezionato?"))return;const selected=arr[Number(b.dataset.restore)];if(!selected?.data)return;backup();state=normalize(JSON.parse(JSON.stringify(selected.data)));save();$("modal").classList.add("hidden");if(state.settings.pinHash)showLock();else renderAll()})};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")$("modal").classList.add("hidden")});
 const mwSplashStart=Date.now();const mwReduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches===true;let mwSplashClosed=false;function mwFinishSplash(){if(mwSplashClosed)return;mwSplashClosed=true;const splash=$("mwSplash");splash.classList.add("mw-splash-done");setTimeout(()=>splash.hidden=true,mwReduced?0:650)}const mwWatchdog=setTimeout(mwFinishSplash,6500);init().then(()=>{clearTimeout(mwWatchdog);setTimeout(mwFinishSplash,Math.max(0,(mwReduced?150:4000)-(Date.now()-mwSplashStart)))}).catch(error=>{clearTimeout(mwWatchdog);console.error(error);mwFinishSplash();$("mwStartupError").hidden=false});
+
+/* Explicit update check: bypass HTTP and app-shell caches; never clear localStorage. */
+async function mwCheckForUpdate(){const button=$("mwCheckUpdate"),status=$("mwUpdateStatus");button.disabled=true;button.textContent="Verifica in corso…";status.textContent="Controllo della versione online…";try{const url=new URL("./version.json",location.href);url.searchParams.set("_",Date.now());const res=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!res.ok)throw Error("Versione non disponibile");const info=await res.json();if(typeof info.version!=="string"||!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(info.version))throw Error("Versione non valida");const newer=info.version!==VERSION;status.textContent=newer?"Disponibile "+info.version+". Preparazione aggiornamento…":"Versione già aggiornata. Ricarico l’app…";if("serviceWorker" in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg){await reg.update();const worker=reg.installing||reg.waiting;if(worker&&worker.state!=="activated"){await new Promise((resolve,reject)=>{let timer;const done=(error)=>{clearTimeout(timer);worker.removeEventListener("statechange",change);error?reject(error):resolve()};const change=()=>{if(worker.state==="activated")done();else if(worker.state==="redundant")done(Error("Installazione non riuscita"));else if(worker.state==="installed")worker.postMessage({type:"SKIP_WAITING"})};timer=setTimeout(()=>done(Error("Aggiornamento non completato")),20000);worker.addEventListener("statechange",change);change()})}}}const target=new URL("./",location.href);target.searchParams.set("refresh",Date.now());location.replace(target.href)}catch(e){console.warn(e);status.textContent="Verifica non completata. Controlla la connessione e riprova.";button.disabled=false;button.textContent="Verifica aggiornamento"}}
+$("mwCheckUpdate").addEventListener("click",mwCheckForUpdate);

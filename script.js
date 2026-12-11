@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.9";
+const VERSION="1.0.0-beta.10";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7","1.0.0-beta.8","1.0.0-beta.9",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -151,7 +151,7 @@ const TITLES={
   debts:["Debiti","Rate, residuo e scadenze."],
   receipts:["Ricevute","Documenti associati alle tue spese."],
   report:["Report","Riepilogo finanziario mensile."],
-  calendar:["Calendario","Vedi quando arrivano e partono i soldi."],
+  calendar:["Calendario","Movimenti e scadenze"],
   alerts:["Avvisi","Segnalazioni basate sui tuoi budget e sulle tue spese."],
   categories:["Categorie","Personalizza le categorie che usi nelle transazioni."],
   changelog:["Changelog","Cronologia delle versioni, direttamente nell'app."],
@@ -172,6 +172,7 @@ function showSection(id){
   void screen.offsetWidth;screen.classList.add("mw-enter");
 
   document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.mobileTarget===(WALLET_SECTIONS.has(id)?"wallet":id==="calendar"?"calendar":"dashboard");b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  $("mwHeadingIcon").innerHTML=id==="calendar"?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 10h18"/></svg>':id==="settings"?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 6h17v14H3z M3 6l14-3v3 M15 12h6v4h-6z"/></svg>';
   $("pageTitle").textContent=TITLES[id][0];$("pageSubtitle").textContent=TITLES[id][1];
   if(id==="calendar")renderCalendar();if(id==="settings")renderSettings();
 }
@@ -381,20 +382,11 @@ function renderAnalytics(){
 }
 $("analyticsPeriod").addEventListener("change",renderAnalytics);
 
-let mwSelectedDate=today();
-function renderCalendar(){
-  const y=calendarDate.getFullYear(),m=calendarDate.getMonth();$("calendarTitle").textContent=new Intl.DateTimeFormat("it-IT",{month:"long",year:"numeric"}).format(calendarDate);
-  const first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),offset=(first.getDay()+6)%7;
-  const scheduled=new Map();for(const r of state.recurring.filter(x=>x.active!==false))for(const d of occurrenceDates(r,first,new Date(y,m+1,0)))if(dateKey(d)>=today()&&!state.meta.lastGenerated[r.id+"_"+dateKey(d)])scheduled.set(dateKey(d),(scheduled.get(dateKey(d))||0)+1);
-  const headers=["Lun","Mar","Mer","Gio","Ven","Sab","Dom"];let out=headers.map(h=>`<div class="cal-head">${h}</div>`).join("");
-  for(let i=0;i<offset;i++)out+=`<div class="cal-cell empty-day"></div>`;
-  for(let day=1;day<=days;day++){const d=`${y}-${String(m+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`,ts=state.transactions.filter(t=>t.date===d),inc=income(ts),exp=expense(ts),isToday=d===today();out+=`<button type="button" class="cal-cell ${isToday?"today":""} ${d===mwSelectedDate?"selected":""}" data-cal-date="${d}"><span class="day-num">${day}</span>${inc?`<small class="cal-income">+${money(inc)}</small>`:""}${exp?`<small class="cal-expense">−${money(exp)}</small>`:""}${scheduled.has(d)?`<i class="mw-event-dot"></i>`:""}</button>`}
-  $("calendarGrid").innerHTML=out;
-  $("calendarGrid").querySelectorAll("[data-cal-date]").forEach(c=>c.onclick=()=>{mwSelectedDate=c.dataset.calDate;renderCalendar()});
-  const d=mwSelectedDate,rows=state.transactions.filter(t=>t.date===d),future=state.recurring.filter(r=>r.active!==false&&d>=today()&&!state.meta.lastGenerated[r.id+"_"+d]&&occurrenceDates(r,new Date(d+"T00:00:00"),new Date(d+"T00:00:00")).length);$("mwCalendarDay").innerHTML="<h3>"+fmtDate(d)+"</h3>"+(rows.length?rows.map(t=>txRow(t,true)).join(""):"<p class=empty>Nessun movimento registrato.</p>")+(future.length?"<h3>Previsti</h3>"+future.map(r=>"<p>"+esc(r.description)+" · "+money(r.amount)+"</p>").join(""):"");
-}
-$("prevMonth").onclick=()=>{calendarDate.setMonth(calendarDate.getMonth()-1);mwSelectedDate=dateKey(calendarDate);renderCalendar()};
-$("nextMonth").onclick=()=>{calendarDate.setMonth(calendarDate.getMonth()+1);mwSelectedDate=dateKey(calendarDate);renderCalendar()};
+let mwSelectedDate=today(),mwCalWeek=false;
+function mwCalEvents(from,to){const a=state.transactions.filter(t=>t.date>=dateKey(from)&&t.date<=dateKey(to)).map(t=>({...t,planned:false}));for(const r of state.recurring.filter(x=>x.active!==false))for(const d of occurrenceDates(r,from,to)){const date=dateKey(d);if(date>=today()&&!state.meta.lastGenerated[r.id+"_"+date]&&!state.transactions.some(t=>t.occurrence===r.id+"_"+date))a.push({...r,date,planned:true})}return a.sort((a,b)=>a.date.localeCompare(b.date))}
+function renderCalendar(){const y=calendarDate.getFullYear(),m=calendarDate.getMonth(),first=new Date(y,m,1),last=new Date(y,m+1,0);const selected=new Date(mwSelectedDate+"T00:00:00"),weekStart=new Date(selected);weekStart.setDate(selected.getDate()-(selected.getDay()+6)%7);const weekEnd=new Date(weekStart);weekEnd.setDate(weekEnd.getDate()+6);const from=mwCalWeek?weekStart:first,to=mwCalWeek?weekEnd:last,events=mwCalEvents(from,to);$("calendarTitle").textContent=first.toLocaleDateString("it-IT",{month:"long",year:"numeric"});$("mwCalToggle").textContent=mwCalWeek?"Settimana · passa al mese":"Mese · passa alla settimana";$("mwCalTotal").textContent=events.length;$("mwCalFuture").textContent=events.filter(t=>t.planned||t.date>today()).length;$("mwCalRecorded").textContent=events.filter(t=>!t.planned&&t.date<=today()).length;let out=["Lu","Ma","Me","Gi","Ve","Sa","Do"].map(x=>"<small>"+x+"</small>").join("");if(!mwCalWeek)out+="<span></span>".repeat((first.getDay()+6)%7);for(let d=new Date(from);d<=to;d.setDate(d.getDate()+1)){const k=dateKey(d),rows=events.filter(t=>t.date===k),colors=[...new Set(rows.map(t=>t.planned?"#f0a3ce":t.type==="income"?"#4ade80":"#f87171"))];out+='<button type="button" class="'+(rows.length?"cal-has ":"")+(k===today()?"cal-today":"")+'" aria-pressed="'+(k===mwSelectedDate)+'" data-cal-date="'+k+'">'+d.getDate()+'<span class="cal-dots">'+colors.map(color=>'<i style="background:'+color+'"></i>').join("")+'</span></button>'}$("calendarGrid").innerHTML=out;$("calendarGrid").querySelectorAll("[data-cal-date]").forEach(b=>b.onclick=()=>{mwSelectedDate=b.dataset.calDate;const d=new Date(mwSelectedDate+"T00:00:00");calendarDate=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar()});const rows=mwCalEvents(selected,selected);$("mwCalendarDay").innerHTML='<span class="cal-kicker">Agenda del giorno · '+rows.length+' movimenti</span><h2>'+esc(selected.toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}))+'</h2>'+(rows.length?rows.map(t=>'<div class="cal-event" style="--event-color:'+(t.planned?"#f0a3ce":t.type==="income"?"#4ade80":"#f87171")+'"><div class="cal-event-meta"><span>'+(t.planned?"Programmato":"Registrato")+'</span><span>'+(t.type==="income"?"+":"−")+money(t.amount)+'</span></div><h3>'+esc(t.description)+'</h3><p>'+esc(t.category||"")+'</p></div>').join(""):'<div class="cal-empty"><b>Nessun movimento</b>Nessuna entrata, spesa o scadenza per questo giorno.</div>')}
+function mwMoveCal(n){if(mwCalWeek){const d=new Date(mwSelectedDate+"T00:00:00");d.setDate(d.getDate()+n*7);mwSelectedDate=dateKey(d);calendarDate=new Date(d.getFullYear(),d.getMonth(),1)}else{calendarDate.setMonth(calendarDate.getMonth()+n);mwSelectedDate=dateKey(calendarDate)}renderCalendar()}
+$("prevMonth").onclick=()=>mwMoveCal(-1);$("nextMonth").onclick=()=>mwMoveCal(1);$("mwCalToggle").onclick=()=>{mwCalWeek=!mwCalWeek;renderCalendar()};$("mwCalToday").onclick=()=>{const d=new Date();mwSelectedDate=today();calendarDate=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar()};$("mwCalAdd").onclick=()=>{openTransaction(null,"expense");$("fDate").value=mwSelectedDate};let mwCalTouch=null;$("calendarGrid").addEventListener("touchstart",e=>{mwCalTouch=[e.changedTouches[0].clientX,e.changedTouches[0].clientY]},{passive:true});$("calendarGrid").addEventListener("touchend",e=>{if(!mwCalTouch)return;const dx=e.changedTouches[0].clientX-mwCalTouch[0],dy=e.changedTouches[0].clientY-mwCalTouch[1];mwCalTouch=null;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.5)mwMoveCal(dx<0?1:-1)},{passive:true});
 
 function buildAlerts(){
   const a=[],mt=monthTransactions();
@@ -417,6 +409,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 10","Calendario condiviso",["Layout e componenti calendario ripresi da myGarage","Vista mensile e settimanale, legenda e movimenti"]],
     ["1.0.0 Beta 9","Aggiornamenti PWA",["Verifica manuale degli aggiornamenti dalle informazioni","Ricarica della versione online senza cancellare i dati locali"]],
     ["1.0.0 Beta 8","Layout condiviso",["Intestazione, saluto, barra inferiore e impostazioni allineati a myGarage","Luci nella scheda principale e azioni non flottanti"]],
     ["1.0.0 Beta 7","Navigazione come myGarage",["Tre voci nella barra inferiore","Menu finanziari raccolti in Il mio wallet","Impostazioni dalla Home"]],

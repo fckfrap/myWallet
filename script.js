@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.5";
+const VERSION="1.0.0-beta.6";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -409,6 +409,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 6","Nuova identità visiva",["Logo vettoriale compatto senza deformazioni","Cappellino integrato sulla lettera t","Icona coordinata"]],
     ["1.0.0 Beta 5","Rifinitura grafica e avvio",["Splash screen, neve e luci coordinate con myGarage","Animazioni e navigazione migliorate","Correzioni a ricerca e calendario"]],
     ["1.0.0 Beta 4","Interfaccia coordinata con myGarage",["Logo tipografico, schede, impostazioni e movimenti uniformati","Calendario, backup e gestione categorie migliorati"]],
     ["1.0.0 Beta 3","Consolidamento",["Eliminati i conflitti della vecchia GUI","Calendario e calcolo delle ricorrenze corretti","Backup e navigazione migliorati"]],

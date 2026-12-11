@@ -1,5 +1,5 @@
-const CACHE_NAME="mywallet-v1-beta-5";
-const ASSETS=["./","./index.html","./style.css?v=1.0.0-beta.5","./script.js?v=1.0.0-beta.5","./manifest.json","./logo.svg","./icon.svg"];
+const CACHE_NAME="mywallet-v1-beta-6";
+const ASSETS=["./","./index.html","./style.css?v=1.0.0-beta.6","./script.js?v=1.0.0-beta.6","./manifest.json","./logo.svg","./icon.svg","./icon.svg?v=6","./logo-christmas.svg"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("mywallet-")&&k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{const r=e.request,u=new URL(r.url);if(r.method!=="GET"||u.origin!==self.location.origin||!u.pathname.startsWith(new URL(self.registration.scope).pathname))return;if(r.mode==="navigate"){e.respondWith(fetch(r).then(res=>{if(!res.ok)throw Error("network");return res}).catch(()=>caches.open(CACHE_NAME).then(c=>c.match("./index.html"))));return}if(ASSETS.some(p=>new URL(p,self.registration.scope).href===u.href))e.respondWith(caches.open(CACHE_NAME).then(c=>c.match(r)).then(res=>res||fetch(r)))});

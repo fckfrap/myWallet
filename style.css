@@ -76,3 +76,6 @@ body{font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;font-size
 
 /* Beta 6 — natural vector wordmark */
 .wallet-brand>.mw-wordmark{width:min(100%,174px)}#mwSplash .mw-wordmark{width:min(78vw,300px)}.mw-wordmark>svg:first-child{display:block;width:100%;height:auto;overflow:visible}.mw-logo-hat{display:none}html[data-season=christmas] .mw-logo-hat{display:inline}.mw-season-mark{right:-2px;top:3px}.mw-wordmark{line-height:0}html[data-season=christmas] #mwSplash .mw-wordmark{--text:#fff9ef;--primary:#e6bd68}
+
+/* Beta 7 — three destinations, myGarage navigation pattern */
+.mobile-bottom-nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}.mobile-nav-item small{font-size:11px;white-space:nowrap}.mw-header-actions button[hidden]{display:none!important}#wallet .wallet-menu{margin-top:0}#wallet .mw-tile{min-height:110px}.mw-back[hidden]{display:none!important}

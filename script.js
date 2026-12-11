@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.6";
+const VERSION="1.0.0-beta.7";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -139,6 +139,7 @@ function renderAll(){
 }
 const TITLES={
   dashboard:["Home","Una panoramica chiara delle tue finanze."],
+  wallet:["Il mio wallet","Tutti gli strumenti per gestire le tue finanze."],
   transactions:["Transazioni","Controlla, modifica e filtra tutti i movimenti."],
   accounts:["Conti","Separali per sapere esattamente dove sono i tuoi soldi."],
   budgets:["Budget","Limiti mensili per categoria con indicatori automatici."],
@@ -156,20 +157,24 @@ const TITLES={
   changelog:["Changelog","Cronologia delle versioni, direttamente nell'app."],
   settings:["Impostazioni","Privacy, backup, tema e sicurezza."]
 };
+const WALLET_SECTIONS=new Set(["wallet","transactions","accounts","budgets","goals","recurring","analytics","networth","subscriptions","debts","receipts","report","categories"]);
 function showSection(id){
   if(!TITLES[id]||!$(id))return;
   currentSection=id;
-  $("mwBack")?.classList.toggle("hidden",id==="dashboard");
+  $("mwBack")?.classList.toggle("hidden",["dashboard","wallet","calendar"].includes(id));
+  $("mwBackLabel").textContent=WALLET_SECTIONS.has(id)?"Il mio wallet":id==="changelog"?"Impostazioni":"Home";
+  $("mwSettings").hidden=id!=="dashboard";$("mwSearch").hidden=id!=="dashboard";
   const screen=$(id);screen.classList.remove("mw-enter");
   window.scrollTo(0,0);
   document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===id));
   void screen.offsetWidth;screen.classList.add("mw-enter");
 
-  document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.mobileTarget===id;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.mobileTarget===(WALLET_SECTIONS.has(id)?"wallet":id==="calendar"?"calendar":"dashboard");b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   $("pageTitle").textContent=TITLES[id][0];$("pageSubtitle").textContent=TITLES[id][1];
   if(id==="calendar")renderCalendar();
 }
-document.querySelectorAll(".mobile-nav-item").forEach(b=>b.addEventListener("click",()=>{showSection(b.dataset.mobileTarget);if(b.dataset.mobileTarget==="transactions"){$("txFrom").value="";$("txTo").value="";renderTransactions()}}));
+document.querySelectorAll(".mobile-nav-item").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.mobileTarget)));
+$("mwBack").onclick=()=>showSection(WALLET_SECTIONS.has(currentSection)?"wallet":currentSection==="changelog"?"settings":"dashboard");
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.go)));
 
 
@@ -409,6 +414,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 7","Navigazione come myGarage",["Tre voci nella barra inferiore","Menu finanziari raccolti in Il mio wallet","Impostazioni dalla Home"]],
     ["1.0.0 Beta 6","Nuova identità visiva",["Logo vettoriale compatto senza deformazioni","Cappellino integrato sulla lettera t","Icona coordinata"]],
     ["1.0.0 Beta 5","Rifinitura grafica e avvio",["Splash screen, neve e luci coordinate con myGarage","Animazioni e navigazione migliorate","Correzioni a ricerca e calendario"]],
     ["1.0.0 Beta 4","Interfaccia coordinata con myGarage",["Logo tipografico, schede, impostazioni e movimenti uniformati","Calendario, backup e gestione categorie migliorati"]],

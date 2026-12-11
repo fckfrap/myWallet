@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.2";
+const VERSION="1.0.0-beta.3";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -10,7 +10,8 @@ const DEFAULT_CATEGORIES={
 const COLORS=["#3568d4","#16a47a","#e05260","#e2a52e","#5b78df","#8c67d9","#d26a9b","#28a69a","#df8140","#72809a"];
 
 const $=id=>document.getElementById(id);
-const today=()=>new Date().toISOString().slice(0,10);
+const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const today=()=>dateKey(new Date());
 const monthKey=d=>d.slice(0,7);
 const money=n=>new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR"}).format(Number(n)||0);
 const fmtDate=d=>new Intl.DateTimeFormat("it-IT",{day:"2-digit",month:"short",year:"numeric"}).format(new Date(d+"T00:00:00"));
@@ -51,9 +52,11 @@ function normalize(raw){
   s.categories.income=Array.isArray(s.categories.income)?s.categories.income:d.categories.income;
   s.settings={...d.settings,...(s.settings||{})};
   s.meta={...d.meta,...(s.meta||{})};
+  if(!s.meta.lastGenerated||typeof s.meta.lastGenerated!=="object")s.meta.lastGenerated={};
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
+  if(s.version!==VERSION){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -71,7 +74,8 @@ function save(){
 }
 function backup(){
   const arr=JSON.parse(localStorage.getItem(BACKUP_KEY)||"[]");
-  arr.unshift({at:new Date().toISOString(),data:state});
+  const persisted=localStorage.getItem(STORAGE_KEY)??localStorage.getItem(OLD_KEY);
+  arr.unshift({at:new Date().toISOString(),data:persisted?JSON.parse(persisted):state});
   localStorage.setItem(BACKUP_KEY,JSON.stringify(arr.slice(0,5)));
 }
 function commit(backupFirst=false){
@@ -105,7 +109,7 @@ document.addEventListener("click",touch);document.addEventListener("keydown",tou
 setInterval(()=>{if(state.settings.autoLock&&Date.now()-lastActivity>state.settings.autoLock*60000&&$("lockScreen").classList.contains("hidden"))showLock()},30000);
 
 function monthTransactions(offset=0){
-  const d=new Date();d.setMonth(d.getMonth()+offset);const k=d.toISOString().slice(0,7);
+  const now=new Date(),d=new Date(now.getFullYear(),now.getMonth()+offset,1);const k=dateKey(d).slice(0,7);
   return state.transactions.filter(t=>t.date.startsWith(k));
 }
 function sum(a,fn){return a.reduce((x,v)=>x+(fn?fn(v):Number(v.amount)||0),0)}
@@ -124,32 +128,9 @@ function monthLabel(d){return new Intl.DateTimeFormat("it-IT",{month:"long",year
 function percent(n,d){return d?Math.round(n/d*100):0}
 function clamp(n,a=0,b=100){return Math.max(a,Math.min(b,n))}
 
-function generateRecurring(){
-  let changed=false;
-  const now=new Date();
-  for(const r of state.recurring.filter(x=>x.active!==false)){
-    const start=new Date((r.startDate||today())+"T00:00:00");
-    let cursor=new Date(start.getFullYear(),start.getMonth(),1);
-    while(cursor<=now){
-      let due=null;
-      if(r.frequency==="weekly"){
-        const target=Math.min(7,Number(r.weekday)||1);
-        for(let day=1;day<=31;day++){const x=new Date(cursor.getFullYear(),cursor.getMonth(),day);if(x.getMonth()!==cursor.getMonth())break;if(x.getDay()===target){due=x;break}}
-      }else if(r.frequency==="yearly"){
-        if(cursor.getMonth()===start.getMonth())due=new Date(cursor.getFullYear(),start.getMonth(),Math.min(start.getDate(),28));
-      }else due=new Date(cursor.getFullYear(),cursor.getMonth(),Math.min(Number(r.day)||1,28));
-      if(due&&due<=now&&due>=start){
-        const key=r.id+"_"+due.toISOString().slice(0,10);
-        if(!state.meta.lastGenerated[key]){
-          state.transactions.push({id:uid(),type:r.type,amount:Number(r.amount),date:due.toISOString().slice(0,10),category:r.category,method:r.method||"Altro",description:r.description,note:"Generato da ricorrenza",accountId:r.accountId||"main",recurringId:r.id,occurrence:key});
-          state.meta.lastGenerated[key]=true;changed=true;
-        }
-      }
-      cursor.setMonth(cursor.getMonth()+1);
-    }
-  }
-  if(changed)save();
-}
+function scheduleDate(r,y,m){const start=new Date((r.startDate||today())+"T00:00:00");const day=r.frequency==="yearly"?start.getDate():Math.max(1,Math.min(31,Number(r.day)||1));return new Date(y,m,Math.min(day,new Date(y,m+1,0).getDate()))}
+function occurrenceDates(r,from,to){const start=new Date((r.startDate||today())+"T00:00:00");if(!Number.isFinite(+start))return [];const floor=new Date(Math.max(+from,+start,r.scheduleFrom?+new Date(r.scheduleFrom+"T00:00:00"):0));if(!Number.isFinite(+floor)||floor>to)return [];const out=[];if(r.frequency==="weekly"){const weekday=Number.isInteger(r.weekday)&&r.weekday>=0&&r.weekday<=6?r.weekday:start.getDay();let d=new Date(floor);d.setDate(d.getDate()+(weekday-d.getDay()+7)%7);for(;d<=to;d.setDate(d.getDate()+7))out.push(new Date(d))}else{for(let m=new Date(floor.getFullYear(),floor.getMonth(),1);m<=to;m.setMonth(m.getMonth()+1)){if(r.frequency==="yearly"&&m.getMonth()!==start.getMonth())continue;const d=scheduleDate(r,m.getFullYear(),m.getMonth());if(d>=floor&&d<=to)out.push(d)}}return out}
+function generateRecurring(){let changed=false;const now=new Date(today()+"T00:00:00");for(const r of state.recurring.filter(x=>x.active!==false)){if(!state.accounts.some(a=>a.id===r.accountId)||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0)continue;for(const due of occurrenceDates(r,new Date((r.startDate||today())+"T00:00:00"),now)){const date=dateKey(due),key=r.id+"_"+date;if(!state.meta.lastGenerated[key]&&!state.transactions.some(t=>t.occurrence===key)){state.transactions.push({id:uid(),type:r.type,amount:Number(r.amount),date,category:r.category,method:r.method||"Altro",description:r.description,note:"Generato da ricorrenza",accountId:r.accountId,recurringId:r.id,occurrence:key});state.meta.lastGenerated[key]=true;changed=true}}}if(changed)save()}
 
 function renderAll(){
   generateRecurring();
@@ -157,7 +138,7 @@ function renderAll(){
   updateBadge();
 }
 const TITLES={
-  dashboard:["Dashboard","Una panoramica chiara delle tue finanze."],
+  dashboard:["Home","Una panoramica chiara delle tue finanze."],
   transactions:["Transazioni","Controlla, modifica e filtra tutti i movimenti."],
   accounts:["Conti","Separali per sapere esattamente dove sono i tuoi soldi."],
   budgets:["Budget","Limiti mensili per categoria con indicatori automatici."],
@@ -182,36 +163,28 @@ function showSection(id){
   const screen=$(id);screen.classList.remove("mw-enter");void screen.offsetWidth;screen.classList.add("mw-enter");
   window.scrollTo(0,0);
   document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===id));
-  document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.section===id));
+
   document.querySelectorAll(".mobile-nav-item").forEach(b=>b.classList.toggle("active",b.dataset.mobileTarget===id));
   $("pageTitle").textContent=TITLES[id][0];$("pageSubtitle").textContent=TITLES[id][1];
   if(id==="calendar")renderCalendar();
 }
-document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.section)));
+document.querySelectorAll(".mobile-nav-item").forEach(b=>b.addEventListener("click",()=>{showSection(b.dataset.mobileTarget);if(b.dataset.mobileTarget==="transactions"){$("txFrom").value="";$("txTo").value="";renderTransactions()}}));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.go)));
 
 
 
 
-function renderToday(){
-  const d=today(), ts=state.transactions.filter(t=>t.date===d), ni=income(ts), ne=expense(ts);
-  $("todayBalance").textContent=money(totalBalance());
-  $("todayIncome").textContent="+"+money(ni); $("todayExpense").textContent="−"+money(ne);
-  const upcoming=state.recurring.filter(r=>r.active!==false).map(r=>({r,d:nextRecurring(r)})).sort((a,b)=>a.d.localeCompare(b.d))[0];
-  $("todayNext").textContent=upcoming?`${upcoming.r.description} · ${fmtDate(upcoming.d)}`:"—";
-  $("todaySummary").textContent=ni||ne?`Oggi: ${ni?money(ni)+" di entrate":""}${ni&&ne?" · ":""}${ne?money(ne)+" di spese":""}.`:"Nessun movimento registrato oggi.";
-}
 function monthForecast(){
   const now=new Date(), days=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(), day=now.getDate();
   const mt=monthTransactions(), inc=income(mt), exp=expense(mt), futureRec=state.recurring.filter(r=>r.active!==false).reduce((s,r)=>{
-    const n=new Date(nextRecurring(r)+"T00:00:00"); return n.getMonth()===now.getMonth()?s+(r.type==="income"?Number(r.amount):-Number(r.amount)):s;
+    const from=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1),to=new Date(now.getFullYear(),now.getMonth()+1,0);return s+occurrenceDates(r,from,to).length*(r.type==="income"?Number(r.amount):-Number(r.amount));
   },0);
   const avgDaily=day?exp/day:0, projected=exp+avgDaily*Math.max(0,days-day);
-  return {projected,forecastBalance:totalBalance()-futureRec-(projected-exp),inc,exp,daysLeft:days-day};
+  return {projected,forecastBalance:totalBalance()+futureRec-(projected-exp),inc,exp,daysLeft:days-day};
 }
 function renderDashboard(){
   const mt=monthTransactions(), pm=monthTransactions(-1), inc=income(mt), exp=expense(mt), sav=inc-exp;
-  renderToday();
+
   $("totalBalance").textContent=money(totalBalance());
   $("monthIncome").textContent=money(inc);$("monthExpense").textContent=money(exp);$("monthSaving").textContent=money(sav);
   $("savingRate").textContent=(inc?Math.round(sav/inc*100):0)+"% del reddito";
@@ -226,15 +199,15 @@ function renderDashboard(){
 }
 function compareText(v,p){if(!p)return"Nuovo dato";const d=percent(Math.abs(v-p),Math.abs(p));return (v>=p?"▲ ":"▼ ")+d+"% vs mese scorso"}
 function renderMonthlyChart(){
-  const months=[];for(let i=5;i>=0;i--){const d=new Date();d.setMonth(d.getMonth()-i);months.push(d)}
-  const vals=months.map(d=>{const k=d.toISOString().slice(0,7);let ts=state.transactions.filter(t=>t.date.startsWith(k));return {d,inc:income(ts),exp:expense(ts),net:income(ts)-expense(ts)}});
+  const months=[];for(let i=5;i>=0;i--){const now=new Date(),d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push(d)}
+  const vals=months.map(d=>{const k=dateKey(d).slice(0,7);let ts=state.transactions.filter(t=>t.date.startsWith(k));return {d,inc:income(ts),exp:expense(ts),net:income(ts)-expense(ts)}});
   const max=Math.max(1,...vals.flatMap(x=>[x.inc,x.exp,Math.abs(x.net)]));
   $("monthlyChart").innerHTML=vals.map(x=>`<div class="month-col"><div class="bars"><i class="bar-income" style="height:${clamp(x.inc/max*100,3,100)}%"></i><i class="bar-expense" style="height:${clamp(x.exp/max*100,3,100)}%"></i></div><b>${new Intl.DateTimeFormat("it-IT",{month:"short"}).format(x.d)}</b><small>${money(x.net)}</small></div>`).join("");
 }
 function renderDonut(){
   const mt=monthTransactions(), total=expense(mt);$("donutTotal").textContent=money(total).replace(",00","");
   const by={};mt.filter(t=>t.type==="expense").forEach(t=>by[t.category]=(by[t.category]||0)+Number(t.amount));
-  const entries=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const entries=Object.entries(by).sort((a,b)=>b[1]-a[1]);
   let start=0;const parts=entries.map(([c,v],i)=>{const p=total?v/total*100:0;const s=`${COLORS[i%COLORS.length]} ${start}% ${start+p}%`;start+=p;return s});
   $("donut").style.background=`conic-gradient(${parts.join(",")||"#e8edf5 0 100%"})`;
   $("categoryLegend").innerHTML=entries.length?entries.map(([c,v],i)=>`<div class="legend-row"><span><i style="background:${COLORS[i%COLORS.length]}"></i>${esc(c)}</span><b>${money(v)}</b></div>`).join(""):"<p class='empty'>Nessuna spesa questo mese.</p>";
@@ -289,10 +262,10 @@ function renderSubscriptions(){
   $("subscriptionsGrid").querySelectorAll("[data-edit-sub]").forEach(b=>b.onclick=()=>openSubscription(b.dataset.editSub));
   $("subscriptionsGrid").querySelectorAll("[data-del-sub]").forEach(b=>b.onclick=()=>deleteSubscription(b.dataset.delSub));
 }
-function nextSub(s){const now=new Date(),d=new Date(now.getFullYear(),now.getMonth(),Math.min(Number(s.day)||1,28));if(s.frequency==="yearly"){let x=new Date(now.getFullYear(),new Date(s.startDate+"T00:00:00").getMonth(),Math.min(new Date(s.startDate+"T00:00:00").getDate(),28));if(x<now)x.setFullYear(x.getFullYear()+1);return x.toISOString().slice(0,10)}if(d<now)d.setMonth(d.getMonth()+1);return d.toISOString().slice(0,10)}
+function nextSub(s){const base=new Date(today()+"T00:00:00"),start=new Date((s.startDate||today())+"T00:00:00"),floor=new Date(Math.max(+base,+start));return dateKey(occurrenceDates(s,floor,new Date(floor.getFullYear()+2,floor.getMonth(),floor.getDate()))[0]||floor)}
 function openSubscription(id=null){
   const s=id?state.subscriptions.find(x=>x.id===id):null;
-  openModal(`<h2>${s?"Modifica abbonamento":"Nuovo abbonamento"}</h2><form id="subForm" class="form-grid"><label>Servizio<input id="sName" class="input" required value="${esc(s?.name||"")}"></label><label>Costo<input id="sAmount" class="input" type="number" min=".01" step=".01" required value="${s?.amount||""}"></label><label>Frequenza<select id="sFreq" class="input"><option value="monthly">Mensile</option><option value="yearly">Annuale</option></select></label><label>Giorno<input id="sDay" class="input" type="number" min="1" max="28" value="${s?.day||1}"></label><label>Prossima/data di riferimento<input id="sStart" class="input" type="date" value="${s?.startDate||today()}"></label><label>Icona<input id="sIcon" class="input" maxlength="2" value="${esc(s?.icon||"◉")}"></label><div class="modal-actions wide"><button type="button" class="btn secondary" id="cancelModal">Annulla</button><button class="btn primary">Salva</button></div></form>`);
+  openModal(`<h2>${s?"Modifica abbonamento":"Nuovo abbonamento"}</h2><form id="subForm" class="form-grid"><label>Servizio<input id="sName" class="input" required value="${esc(s?.name||"")}"></label><label>Costo<input id="sAmount" class="input" type="number" min=".01" step=".01" required value="${s?.amount||""}"></label><label>Frequenza<select id="sFreq" class="input"><option value="monthly">Mensile</option><option value="yearly">Annuale</option></select></label><label>Giorno<input id="sDay" class="input" type="number" min="1" max="31" value="${s?.day||1}"></label><label>Prossima/data di riferimento<input id="sStart" class="input" type="date" value="${s?.startDate||today()}"></label><label>Icona<input id="sIcon" class="input" maxlength="2" value="${esc(s?.icon||"◉")}"></label><div class="modal-actions wide"><button type="button" class="btn secondary" id="cancelModal">Annulla</button><button class="btn primary">Salva</button></div></form>`);
   $("sFreq").value=s?.frequency||"monthly";$("cancelModal").onclick=()=>$("modal").classList.add("hidden");
   $("subForm").onsubmit=e=>{e.preventDefault();const row={id:s?.id||uid(),name:$("sName").value,amount:Number($("sAmount").value),frequency:$("sFreq").value,day:Number($("sDay").value)||1,startDate:$("sStart").value,icon:$("sIcon").value||"◉"};if(s)state.subscriptions[state.subscriptions.findIndex(x=>x.id===s.id)]=row;else state.subscriptions.push(row);$("modal").classList.add("hidden");commit(true);toast("Abbonamento salvato","success")};
 }
@@ -320,7 +293,7 @@ function openReceipt(id=null){
 function viewReceipt(id){const r=state.receipts.find(x=>x.id===id);if(!r)return;openModal(`<h2>${esc(r.title)}</h2><p class="modal-sub">${r.date?fmtDate(r.date):""} · ${money(r.amount||0)}</p>${r.data&&r.data.startsWith("data:image")?`<img class="receipt-full" src="${r.data}" alt="Ricevuta">`:"<div class='empty'>Documento archiviato.</div>"}`)}
 function deleteReceipt(id){if(confirm("Eliminare la ricevuta?")){backup();state.receipts=state.receipts.filter(r=>r.id!==id);commit()}}
 function netWorth(){const assets=totalBalance()+state.goals.reduce((s,g)=>s+Number(g.saved||0),0),debts=state.debts.reduce((s,d)=>s+Math.max(0,Number(d.remaining)||0),0);return {assets,debts,total:assets-debts}}
-function recordNetWorthSnapshot(){const k=new Date().toISOString().slice(0,7),nw=netWorth();if(!state.netWorthHistory.some(x=>x.month===k)){state.netWorthHistory.push({month:k,value:nw.total});state.netWorthHistory=state.netWorthHistory.slice(-24);save()}}
+function recordNetWorthSnapshot(){const k=today().slice(0,7),nw=netWorth();if(!state.netWorthHistory.some(x=>x.month===k)){state.netWorthHistory.push({month:k,value:nw.total});state.netWorthHistory=state.netWorthHistory.slice(-24);save()}}
 function renderNetWorth(){
   const n=netWorth();$("netWorthValue").textContent=money(n.total);$("netWorthTrend").textContent=n.total>=0?"Patrimonio positivo":"Patrimonio negativo";
   $("netWorthBreakdown").innerHTML=`<div><span>Disponibilità</span><b>${money(totalBalance())}</b></div><div><span>Obiettivi</span><b>${money(state.goals.reduce((s,g)=>s+Number(g.saved||0),0))}</b></div><div><span>Debiti</span><b class="negative">−${money(n.debts)}</b></div>`;
@@ -331,7 +304,7 @@ function reportMonthValue(){return $("reportMonth").value||today().slice(0,7)}
 function renderReport(){
   if(!$("reportMonth"))return;if(!$("reportMonth").value)$("reportMonth").value=today().slice(0,7);const k=reportMonthValue(),ts=state.transactions.filter(t=>t.date.startsWith(k)),inc=income(ts),exp=expense(ts),sav=inc-exp;
   const by={};ts.filter(t=>t.type==="expense").forEach(t=>by[t.category]=(by[t.category]||0)+Number(t.amount));const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]);
-  $("reportPreview").innerHTML=`<div class="report-brand"><img src="logo.svg"><div><strong>Gestione Spese</strong><span>Report finanziario · ${esc(k)}</span></div></div><div class="report-title"><h1>${monthLabel(new Date(k+"-01T00:00:00"))}</h1><p>Riepilogo delle tue finanze personali</p></div><div class="report-metrics"><div><span>Entrate</span><b class="positive">${money(inc)}</b></div><div><span>Spese</span><b class="negative">${money(exp)}</b></div><div><span>Risparmio</span><b>${money(sav)}</b></div><div><span>Tasso</span><b>${inc?Math.round(sav/inc*100):0}%</b></div></div><div class="report-cols"><div><h3>Spese per categoria</h3>${cats.length?cats.map(([c,v])=>`<div class="report-line"><span>${esc(c)}</span><b>${money(v)}</b></div>`).join(""):"<p class='muted-line'>Nessuna spesa.</p>"}</div><div><h3>Indicatori</h3><div class="report-line"><span>Transazioni</span><b>${ts.length}</b></div><div class="report-line"><span>Spesa media</span><b>${money(ts.filter(t=>t.type==="expense").length?exp/ts.filter(t=>t.type==="expense").length:0)}</b></div><div class="report-line"><span>Abbonamenti mensili</span><b>${money(subscriptionTotal())}</b></div><div class="report-line"><span>Patrimonio netto attuale</span><b>${money(netWorth().total)}</b></div></div></div><div class="report-note"><strong>Analisi</strong><p>${sav>=0?`Hai chiuso il mese con un risparmio di ${money(sav)}.`:`Hai chiuso il mese in negativo di ${money(Math.abs(sav))}.`} ${cats[0]?`La categoria con più spesa è ${esc(cats[0][0])}.`:""}</p></div>`;
+  $("reportPreview").innerHTML=`<div class="report-brand"><img src="logo.svg"><div><strong>myWallet</strong><span>Report finanziario · ${esc(k)}</span></div></div><div class="report-title"><h1>${monthLabel(new Date(k+"-01T00:00:00"))}</h1><p>Riepilogo delle tue finanze personali</p></div><div class="report-metrics"><div><span>Entrate</span><b class="positive">${money(inc)}</b></div><div><span>Spese</span><b class="negative">${money(exp)}</b></div><div><span>Risparmio</span><b>${money(sav)}</b></div><div><span>Tasso</span><b>${inc?Math.round(sav/inc*100):0}%</b></div></div><div class="report-cols"><div><h3>Spese per categoria</h3>${cats.length?cats.map(([c,v])=>`<div class="report-line"><span>${esc(c)}</span><b>${money(v)}</b></div>`).join(""):"<p class='muted-line'>Nessuna spesa.</p>"}</div><div><h3>Indicatori</h3><div class="report-line"><span>Transazioni</span><b>${ts.length}</b></div><div class="report-line"><span>Spesa media</span><b>${money(ts.filter(t=>t.type==="expense").length?exp/ts.filter(t=>t.type==="expense").length:0)}</b></div><div class="report-line"><span>Abbonamenti mensili</span><b>${money(subscriptionTotal())}</b></div><div class="report-line"><span>Patrimonio netto attuale</span><b>${money(netWorth().total)}</b></div></div></div><div class="report-note"><strong>Analisi</strong><p>${sav>=0?`Hai chiuso il mese con un risparmio di ${money(sav)}.`:`Hai chiuso il mese in negativo di ${money(Math.abs(sav))}.`} ${cats[0]?`La categoria con più spesa è ${esc(cats[0][0])}.`:""}</p></div>`;
 }
 if($("reportMonth"))$("reportMonth").addEventListener("change",renderReport);
 if($("printReport"))$("printReport").onclick=()=>window.print();
@@ -376,17 +349,7 @@ function renderGoals(){
   $("goalsGrid").querySelectorAll("[data-del-goal]").forEach(b=>b.onclick=()=>deleteGoal(b.dataset.delGoal));
 }
 
-function nextRecurring(r){
-  const start=new Date((r.startDate||today())+"T00:00:00"),now=new Date(),base=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  if(r.frequency==="weekly"){
-    const target=Number(r.weekday)||1,diff=(target-base.getDay()+7)%7;
-    const d=new Date(base);d.setDate(base.getDate()+diff);return d.toISOString().slice(0,10);
-  }
-  if(r.frequency==="yearly"){
-    let d=new Date(base.getFullYear(),start.getMonth(),Math.min(start.getDate(),28));if(d<base)d.setFullYear(d.getFullYear()+1);return d.toISOString().slice(0,10);
-  }
-  let d=new Date(base.getFullYear(),base.getMonth(),Math.min(Number(r.day)||1,28));if(d<base)d.setMonth(d.getMonth()+1);return d.toISOString().slice(0,10);
-}
+function nextRecurring(r){const base=new Date(today()+"T00:00:00");const start=new Date((r.startDate||today())+"T00:00:00");const floor=new Date(Math.max(+base,+start,r.scheduleFrom?+new Date(r.scheduleFrom+"T00:00:00"):0));const end=new Date(floor.getFullYear()+2,floor.getMonth(),floor.getDate());return dateKey(occurrenceDates(r,floor,end).find(d=>!state.meta.lastGenerated[r.id+"_"+dateKey(d)]&&!state.transactions.some(t=>t.occurrence===r.id+"_"+dateKey(d)))||floor)}
 function renderRecurring(){
   $("recurringGrid").innerHTML=state.recurring.length?state.recurring.map(r=>`<div class="rec-card ${r.active===false?"paused":""}"><div class="rec-head"><div class="rec-icon ${r.type}">${r.type==="income"?"↗":"↘"}</div><div class="grow"><h3>${esc(r.description)}</h3><small>${esc(r.category)} · ${frequencyLabel(r)}</small></div><span class="status ${r.active===false?"paused":""}">${r.active===false?"In pausa":"Attiva"}</span></div><div class="rec-middle"><strong class="${r.type==="income"?"positive":"negative"}">${r.type==="income"?"+":"−"}${money(r.amount)}</strong><span>Prossima: ${fmtDate(nextRecurring(r))}</span></div><div class="rec-foot"><button class="btn tiny secondary" data-toggle-rec="${r.id}">${r.active===false?"Riattiva":"Sospendi"}</button><div class="row-actions"><button class="mini-btn" data-edit-rec="${r.id}">✎</button><button class="mini-btn" data-del-rec="${r.id}">×</button></div></div></div>`).join(""):"<div class='empty large'>Nessuna entrata o spesa ricorrente.</div>";
   $("recurringGrid").querySelectorAll("[data-toggle-rec]").forEach(b=>b.onclick=()=>{const r=state.recurring.find(x=>x.id===b.dataset.toggleRec);r.active=r.active===false;commit(true);});
@@ -396,8 +359,8 @@ function renderRecurring(){
 function frequencyLabel(r){if(r.frequency==="weekly")return"Ogni settimana";if(r.frequency==="yearly")return"Ogni anno";return"Ogni mese";}
 
 function renderAnalytics(){
-  const n=Number($("analyticsPeriod")?.value||6), months=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setMonth(d.getMonth()-i);months.push(d)}
-  const vals=months.map(d=>{const k=d.toISOString().slice(0,7),ts=state.transactions.filter(t=>t.date.startsWith(k));return{d,inc:income(ts),exp:expense(ts),net:income(ts)-expense(ts)}});
+  const n=Number($("analyticsPeriod")?.value||6), months=[];for(let i=n-1;i>=0;i--){const now=new Date(),d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push(d)}
+  const vals=months.map(d=>{const k=dateKey(d).slice(0,7),ts=state.transactions.filter(t=>t.date.startsWith(k));return{d,inc:income(ts),exp:expense(ts),net:income(ts)-expense(ts)}});
   const totalI=sum(vals,x=>x.inc),totalE=sum(vals,x=>x.exp),avgE=totalE/n,rate=totalI?Math.round((totalI-totalE)/totalI*100):0;
   const best=vals.reduce((a,b)=>b.net>a.net?b:a,vals[0]||{net:0});
   $("analyticsCards").innerHTML=`<div class="analytics-card"><span>Entrate totali</span><strong class="positive">${money(totalI)}</strong><small>ultimi ${n} mesi</small></div><div class="analytics-card"><span>Spese totali</span><strong class="negative">${money(totalE)}</strong><small>ultimi ${n} mesi</small></div><div class="analytics-card"><span>Media spese/mese</span><strong>${money(avgE)}</strong><small>media del periodo</small></div><div class="analytics-card"><span>Tasso risparmio</span><strong>${rate}%</strong><small>del reddito</small></div><div class="analytics-card"><span>Mese migliore</span><strong>${money(best.net||0)}</strong><small>${best.d?monthLabel(best.d):"—"}</small></div>`;
@@ -424,14 +387,14 @@ function buildAlerts(){
   const a=[],mt=monthTransactions();
   Object.entries(state.budgets).forEach(([c,l])=>{const u=sum(mt.filter(t=>t.type==="expense"&&t.category===c));const p=percent(u,l);if(p>=100)a.push({level:"danger",title:`Budget ${c} superato`,text:`Hai speso ${money(u)} su ${money(l)}.`});else if(p>=80)a.push({level:"warn",title:`Budget ${c} quasi esaurito`,text:`Hai utilizzato il ${p}% del limite.`})});
   const sav=income(mt)-expense(mt);if(sav<0)a.push({level:"danger",title:"Mese in negativo",text:`Le spese superano le entrate di ${money(Math.abs(sav))}.`});
-  const upcoming=state.recurring.filter(r=>r.active!==false).map(r=>({r,d:new Date(nextRecurring(r)+"T00:00:00")})).filter(x=>(x.d-new Date())<8*864e5&&x.d>=new Date());
+  const upcoming=state.recurring.filter(r=>r.active!==false).map(r=>({r,d:new Date(nextRecurring(r)+"T00:00:00")})).filter(x=>(x.d-new Date(today()+"T00:00:00"))<8*864e5&&x.d>=new Date(today()+"T00:00:00"));
   if(upcoming.length)a.push({level:"info",title:`${upcoming.length} ricorrenze nei prossimi 7 giorni`,text:upcoming.map(x=>x.r.description).join(", ")});
   return a;
 }
 function renderAlerts(){
   const a=buildAlerts();$("alertsList").innerHTML=a.length?a.map(x=>`<div class="alert-card ${x.level}"><div class="alert-icon">${x.level==="danger"?"⚠":x.level==="warn"?"!":"i"}</div><div><strong>${esc(x.title)}</strong><p>${esc(x.text)}</p></div></div>`).join(""):"<div class='empty large'>✓ Nessun avviso. La situazione sembra sotto controllo.</div>";
 }
-function updateBadge(){const n=buildAlerts().length;if($("mwAlertCount"))$("mwAlertCount").textContent=n?`${n} avvisi da controllare`:"Nessun avviso";$("alertBadge").textContent=n;$("alertBadge").classList.toggle("hidden",!n)}
+function updateBadge(){const n=buildAlerts().length;if($("mwAlertCount"))$("mwAlertCount").textContent=n?`${n} avvisi da controllare`:"Nessun avviso"}
 
 function renderCategories(){
   const rows=[...state.categories.expense.map(x=>({type:"expense",name:x[0],icon:x[1]})),...state.categories.income.map(x=>({type:"income",name:x[0],icon:x[1]}))];
@@ -441,36 +404,18 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 3","Consolidamento",["Eliminati i conflitti della vecchia GUI","Calendario e calcolo delle ricorrenze corretti","Backup e navigazione migliorati"]],
     ["1.0.0 Beta 2","Interfaccia coordinata",["Menu, animazioni, logo e temi stagionali ispirati a myGarage"]],
-    ["1.0.0 Beta 1","myWallet: architettura locale",["Dati separati dalla versione precedente","Nessun account o sincronizzazione cloud","Interfaccia mobile con tema smeraldo"]],
-    ["7.3.0","Storico Gestione Spese",["Accesso tramite account Supabase","Sincronizzazione dei dati finanziari tra dispositivi","Salvataggio locale mantenuto come cache e fallback","Gestione account dalle Impostazioni","PIN e blocco automatico mantenuti locali"]],
-    ["7.2.6","Correzione installazione PWA",["Corretto il pulsante Installa Gestione Spese nelle Impostazioni","Su iPhone e iPad il pulsante mostra una guida passo passo per Aggiungi alla schermata Home","Su browser compatibili mantiene l’installazione nativa tramite beforeinstallprompt","Aggiunta una procedura di fallback quando il browser non espone il comando di installazione"]],
-     ["7.2.5","PWA installabile e aggiornamenti affidabili",["Manifest PWA rifinito con modalità standalone e metadati dedicati","Installazione guidata dalle Impostazioni","Pulsante + mobile con scelta tra Spesa, Entrata e Ricorrente","Service Worker con cache versionata e aggiornamenti più affidabili","Supporto offline dei file statici"]],
-    ["7.2.4","Ottimizzazione comandi mobile",["Rimossi i comandi rapidi superiori dalla versione mobile","Mantenuti i comandi rapidi nella versione desktop","Pulsante + centrale come punto unico per le nuove operazioni"]],
-    ["7.2.3","Correzione menu mobile",["Navigazione mobile corretta","Stato attivo delle sezioni","Pulsante + mobile"]],
-    ["7.2.2","Correzione navigazione mobile",["Menu inferiore corretto su smartphone e tablet","Navigazione mobile sincronizzata con le sezioni desktop","Corretto il raggiungimento delle sezioni tramite scrollIntoView","Stato attivo della barra di navigazione mantenuto","Nuove sezioni aperte dall'inizio"]],
-    ["7.2.1","Ottimizzazione mobile",["Nuova disposizione dei comandi rapidi","Corrette sovrapposizioni e problemi di layout","Navigazione mobile migliorata","Supporto Safe Area per iPhone e iPad","Grafici e card adattati agli schermi piccoli","Tipografia mobile migliorata"]],
-    ["7.2.0","Smartphone, tablet e PWA",["Interfaccia responsive per smartphone e tablet","Navigazione mobile con barra inferiore","Pulsante rapido per aggiungere una transazione","Supporto PWA installabile","Service Worker per connettività intermittente","Icone PWA dedicate","Versione Windows Electron mantenuta"]],
-    ["7.1.0","Backup automatici e sicurezza dei dati",["Backup automatico all'avvio","Conservazione degli ultimi 15 backup","Ripristino completo dei dati","Gestione backup dalle Impostazioni","Apertura della cartella dei backup","Icona personalizzata dell'app"]],
-    ["7.0.0","Finanza personale avanzata",["Dashboard Oggi con saldo, entrate, spese e prossimo movimento","Previsione di fine mese basata sui dati locali","Patrimonio netto con disponibilità, risparmi e debiti","Gestione abbonamenti con costo mensile e annuale","Gestione debiti e finanziamenti","Archivio ricevute/documenti","Report mensile stampabile/PDF","Analisi e statistiche mantenute dalla v6","Nessun server: dati locali nel browser"]],
-    ["6.0.0","Gestione finanziaria completa",["Conti e portafogli con saldo separato","Obiettivi di risparmio","Analisi finanziaria avanzata","Calendario finanziario","Avvisi intelligenti","Categorie personalizzabili","Ricorrenze settimanali, mensili e annuali","PIN locale e blocco automatico","Import/export JSON e backup automatici locali"]],
-    ["5.3.1","Pulizia interfaccia",["Rimossa la vecchia scritta/link blu flottante","Rifiniture del tema chiaro e della tipografia"]],
-    ["5.3.0","Rifinitura tema chiaro",["Rimossa la scritta Changelog flottante","Palette chiara migliorata","Font Inter e Plus Jakarta Sans","Contrasto, gerarchia, ombre e pulsanti migliorati","Versione aggiornata a v5.3.0"]],
-    ["5.2.0","Changelog integrato e branding",["Changelog integrato direttamente nella GUI","Logo SVG e favicon dedicata","Corretta duplicazione del logo","Versione corrente aggiornata","Forma e posizione dei pulsanti migliorate"]],
-    ["5.1.0","Correzioni interfaccia",["Corretto il doppio logo","Corretto il Changelog sovrapposto","Corretta la modalità scura","Migliorato il contrasto"]],
-    ["5.0.0","Restyling grafico",["Nuova identità visiva","Logo SVG locale","Dashboard e componenti ridisegnati","Effetti hover e micro-interazioni","Contrasto e gerarchia visiva migliorati","Layout mobile mantenuto e rifinito"]],
-    ["4.0.0","Miglioramenti e ricorrenze",["Spese ricorrenti","Pulsante rapido + Entrata","Filtro per mese nelle transazioni","Filtri combinabili con ricerca, tipo e categoria","Gestione ricorrenze migliorata","Migrazione automatica dei dati","Backup locali e import/export JSON"]],
-    ["3.0.0","Backup e compatibilità",["Sistema di dati versionato","Migrazione automatica dei dati","Fino a 5 backup automatici locali","Ripristino dell'ultimo backup","Compatibilità tra aggiornamenti migliorata"]],
-    ["2.0.0","Entrate ricorrenti",["Entrate ricorrenti mensili","Descrizione, importo, giorno, categoria, metodo e data iniziale","Generazione automatica delle entrate maturate","Modifica ed eliminazione delle ricorrenze"]],
-    ["1.0.0","Prima versione",["Dashboard con saldo, entrate e spese","Inserimento, modifica ed eliminazione delle transazioni","Categorie e metodi di pagamento","Budget mensili","Grafici e riepiloghi","Salvataggio locale tramite Local Storage"]]
+    ["1.0.0 Beta 1","myWallet: architettura locale",["Dati separati dalla versione precedente","Nessun account o sincronizzazione cloud","Interfaccia mobile con tema smeraldo"]]
   ].map((v,i)=>`<article class="timeline-item ${i===0?"current":""}"><div class="timeline-dot"></div><div class="timeline-card"><div class="timeline-head"><span class="version-pill">${v[0]}</span>${i===0?"<b>VERSIONE ATTUALE</b>":""}</div><h3>${v[1]}</h3><ul>${v[2].map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div></article>`).join("");
 }
 function renderSettings(){
+  document.body.classList.toggle("dark",!!state.settings.dark);
   mwTheme();
   $("pinStatus").textContent=state.settings.pinHash?"PIN attivo":"PIN non attivo";
   $("pinToggle").textContent=state.settings.pinHash?"Cambia/Rimuovi PIN":"Configura PIN";
   $("autoLock").value=String(state.settings.autoLock||0);$("themeSelect").value=state.settings.dark?"dark":"light";
-  document.body.classList.toggle("dark",!!state.settings.dark);$("themeBtn").textContent=state.settings.dark?"☾":"☀";
+  document.body.classList.toggle("dark",!!state.settings.dark);
 
 }
 
@@ -496,7 +441,7 @@ function openTransaction(id=null,type="expense"){
   </form>`);
   $("fType").onchange=()=>{$("fCategory").innerHTML=categoryOptions($("fType").value,"")};
   $("cancelModal").onclick=()=>$("modal").classList.add("hidden");
-  $("txForm").onsubmit=e=>{e.preventDefault();const row={id:t?.id||uid(),type:$("fType").value,amount:Number($("fAmount").value),date:$("fDate").value,accountId:$("fAccount").value,category:$("fCategory").value,method:$("fMethod").value,description:$("fDesc").value,note:$("fNote").value};if(t)state.transactions[state.transactions.findIndex(x=>x.id===t.id)]=row;else state.transactions.push(row);$("modal").classList.add("hidden");commit(true);toast(t?"Transazione modificata":"Transazione salvata","success")};
+  $("txForm").onsubmit=e=>{e.preventDefault();const row={...t,id:t?.id||uid(),type:$("fType").value,amount:Number($("fAmount").value),date:$("fDate").value,accountId:$("fAccount").value,category:$("fCategory").value,method:$("fMethod").value,description:$("fDesc").value,note:$("fNote").value};if(t)state.transactions[state.transactions.findIndex(x=>x.id===t.id)]=row;else state.transactions.push(row);$("modal").classList.add("hidden");commit(true);toast(t?"Transazione modificata":"Transazione salvata","success")};
 }
 function deleteTransaction(id){if(confirm("Eliminare questa transazione?")){backup();state.transactions=state.transactions.filter(t=>t.id!==id);commit();toast("Transazione eliminata")}}
 
@@ -512,7 +457,7 @@ function openAccount(id=null){
   $("cancelModal").onclick=()=>$("modal").classList.add("hidden");
   $("accountForm").onsubmit=e=>{e.preventDefault();const row={id:a?.id||uid(),name:$("aName").value,type:$("aType").value,initial:Number($("aInitial").value)||0,icon:$("aIcon").value||"💳"};if(a)state.accounts[state.accounts.findIndex(x=>x.id===a.id)]=row;else state.accounts.push(row);$("modal").classList.add("hidden");commit(true);toast("Conto salvato","success")};
 }
-function deleteAccount(id){if(state.accounts.length<=1)return;const used=state.transactions.some(t=>t.accountId===id);if(used){alert("Questo conto contiene transazioni. Spostale prima di eliminarlo.");return}if(confirm("Eliminare il conto?")){backup();state.accounts=state.accounts.filter(a=>a.id!==id);commit()}}
+function deleteAccount(id){if(state.accounts.length<=1)return;const used=state.transactions.some(t=>t.accountId===id)||state.recurring.some(r=>r.accountId===id);if(used){alert("Questo conto è associato a movimenti o ricorrenze. Spostali prima di eliminarlo.");return}if(confirm("Eliminare il conto?")){backup();state.accounts=state.accounts.filter(a=>a.id!==id);commit()}}
 
 function openBudget(cat=null){
   openModal(`<h2>${cat?"Modifica budget":"Nuovo budget"}</h2><form id="budgetForm" class="form-grid"><label>Categoria<select id="bCat" class="input">${catList("expense").map(x=>`<option value="${esc(x[0])}" ${x[0]===cat?"selected":""}>${x[1]} ${esc(x[0])}</option>`).join("")}</select></label><label>Limite mensile<input id="bAmount" class="input" type="number" min=".01" step=".01" required value="${cat?state.budgets[cat]:""}"></label><div class="modal-actions wide"><button type="button" class="btn secondary" id="cancelModal">Annulla</button><button class="btn primary">Salva</button></div></form>`);
@@ -535,7 +480,7 @@ function openRecurring(id=null){
   <label>Tipo<select id="rType" class="input"><option value="expense" ${r?.type==="expense"?"selected":""}>Spesa</option><option value="income" ${r?.type==="income"?"selected":""}>Entrata</option></select></label>
   <label>Importo<input id="rAmount" class="input" type="number" min=".01" step=".01" required value="${r?.amount||""}"></label>
   <label>Frequenza<select id="rFreq" class="input"><option value="monthly">Mensile</option><option value="weekly">Settimanale</option><option value="yearly">Annuale</option></select></label>
-  <label id="rDayLabel">Giorno del mese<input id="rDay" class="input" type="number" min="1" max="28" value="${r?.day||1}"></label>
+  <label id="rDayLabel">Giorno del mese<input id="rDay" class="input" type="number" min="1" max="31" value="${r?.day||1}"></label>
   <label>Data di inizio<input id="rStart" class="input" type="date" required value="${r?.startDate||today()}"></label>
   <label>Conto<select id="rAccount" class="input">${accountOptions(r?.accountId||"main")}</select></label>
   <label>Categoria<select id="rCategory" class="input">${categoryOptions(r?.type||"expense",r?.category||"")}</select></label>
@@ -543,10 +488,10 @@ function openRecurring(id=null){
   <label class="wide">Descrizione<input id="rDesc" class="input" required value="${esc(r?.description||"")}"></label>
   <div class="modal-actions wide"><button type="button" class="btn secondary" id="cancelModal">Annulla</button><button class="btn primary">Salva</button></div></form>`);
   $("rFreq").value=r?.frequency||"monthly";
-  const update=()=>{const f=$("rFreq").value;$("rDayLabel").style.display=f==="monthly"?"block":"none";$("rCategory").innerHTML=categoryOptions($("rType").value,"")};
-  $("rType").onchange=update;$("rFreq").onchange=update;update();
+  const update=()=>{$("rDayLabel").style.display=$("rFreq").value==="monthly"?"block":"none";};
+  $("rType").onchange=()=>{$("rCategory").innerHTML=categoryOptions($("rType").value,"")};$("rFreq").onchange=update;update();
   $("cancelModal").onclick=()=>$("modal").classList.add("hidden");
-  $("recForm").onsubmit=e=>{e.preventDefault();const row={id:r?.id||uid(),type:$("rType").value,amount:Number($("rAmount").value),frequency:$("rFreq").value,day:Number($("rDay").value)||1,startDate:$("rStart").value,accountId:$("rAccount").value,category:$("rCategory").value,method:$("rMethod").value,description:$("rDesc").value,active:r?.active!==false};if(r)state.recurring[state.recurring.findIndex(x=>x.id===r.id)]=row;else state.recurring.push(row);$("modal").classList.add("hidden");commit(true);toast("Ricorrenza salvata","success")};
+  $("recForm").onsubmit=e=>{e.preventDefault();const row={id:r?.id||uid(),type:$("rType").value,amount:Number($("rAmount").value),frequency:$("rFreq").value,day:Number($("rDay").value)||1,weekday:new Date($("rStart").value+"T00:00:00").getDay(),scheduleFrom:r?.scheduleFrom,startDate:$("rStart").value,accountId:$("rAccount").value,category:$("rCategory").value,method:$("rMethod").value,description:$("rDesc").value,active:r?.active!==false};if(r)state.recurring[state.recurring.findIndex(x=>x.id===r.id)]=row;else state.recurring.push(row);$("modal").classList.add("hidden");commit(true);toast("Ricorrenza salvata","success")};
 }
 function deleteRecurring(id){if(confirm("Eliminare questa ricorrenza?")){backup();state.recurring=state.recurring.filter(r=>r.id!==id);commit()}}
 
@@ -579,15 +524,11 @@ $("resetBtn").onclick=()=>{if(confirm("ATTENZIONE: cancellerai tutti i dati loca
 $("pinToggle").onclick=pinSetup;
 $("autoLock").onchange=()=>{state.settings.autoLock=Number($("autoLock").value);save();toast("Blocco automatico aggiornato","success")};
 $("themeSelect").onchange=()=>{state.settings.dark=$("themeSelect").value==="dark";save();renderSettings()};
-$("themeBtn").onclick=()=>{state.settings.dark=!state.settings.dark;save();renderSettings()};
 
 $("unlockBtn").onclick=unlock;$("lockPin").addEventListener("keydown",e=>{if(e.key==="Enter")unlock()});
 $("lockBtn").onclick=()=>{if(state.settings.pinHash)showLock();else pinForm()};
 
 function bindActions(){
-  $("quickExpense").onclick=()=>openTransaction(null,"expense");
-  $("quickIncome").onclick=()=>openTransaction(null,"income");
-  $("quickRecurring").onclick=()=>openRecurring();
   document.querySelectorAll("[data-action]").forEach(b=>b.onclick=()=>{const a=b.dataset.action;if(a==="new-expense")openTransaction(null,"expense");if(a==="new-account")openAccount();if(a==="new-budget")openBudget();if(a==="new-goal")openGoal();if(a==="new-recurring")openRecurring();if(a==="new-category")openCategory();if(a==="new-subscription")openSubscription();if(a==="new-debt")openDebt();if(a==="new-receipt")openReceipt()});
 }
 bindActions();
@@ -599,6 +540,7 @@ async function init(){
   else {$("app").classList.remove("hidden");renderAll()}
 }
 function mwEaster(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return Date.UTC(y,Math.floor(n/31)-1,n%31+1)}
-function mwTheme(){const d=new Date(),m=d.getMonth()+1,n=d.getDate(),delta=(Date.UTC(d.getFullYear(),m-1,n)-mwEaster(d.getFullYear()))/86400000;let season="";if(state.settings.season!==false){if(m===11&&n>=28||m===12&&n<31)season="christmas";else if(m===12&&n===31||m===1&&n<=2)season="newyear";else if(m===10&&n>=24)season="halloween";else if(delta>=-7&&delta<=1)season="easter"}document.documentElement.dataset.season=season;document.documentElement.dataset.palette=state.settings.season!==false?"emerald":state.settings.palette||"emerald";document.querySelectorAll(".mw-season-mark").forEach(el=>el.textContent=({halloween:"🎃",easter:"🥚",newyear:"✦"})[season]||"");if($("mwSeason")){$("mwSeason").checked=state.settings.season!==false;$("mwPalette").value=state.settings.palette||"emerald";$("mwPalette").disabled=state.settings.season!==false;$("mwSeasonStatus").textContent=season?"Tema "+({christmas:"Natale",newyear:"Capodanno",halloween:"Halloween",easter:"Pasqua"})[season]+" attivo":state.settings.season!==false?"Temi automatici abilitati · palette bloccata":"Temi automatici disattivati"}}
+function mwTheme(){document.body.classList.toggle("dark",!!state.settings.dark);const d=new Date(),m=d.getMonth()+1,n=d.getDate(),delta=(Date.UTC(d.getFullYear(),m-1,n)-mwEaster(d.getFullYear()))/86400000;let season="";if(state.settings.season!==false){if(m===11&&n>=28||m===12&&n<31)season="christmas";else if(m===12&&n===31||m===1&&n<=2)season="newyear";else if(m===10&&n>=24)season="halloween";else if(delta>=-7&&delta<=1)season="easter"}document.documentElement.dataset.season=season;document.documentElement.dataset.palette=state.settings.season!==false?"emerald":state.settings.palette||"emerald";document.querySelectorAll(".mw-season-mark").forEach(el=>el.textContent=({halloween:"🎃",easter:"🥚",newyear:"✦"})[season]||"");if($("mwSeason")){$("mwSeason").checked=state.settings.season!==false;$("mwPalette").value=state.settings.palette||"emerald";$("mwPalette").disabled=state.settings.season!==false;$("mwSeasonStatus").textContent=season?"Tema "+({christmas:"Natale",newyear:"Capodanno",halloween:"Halloween",easter:"Pasqua"})[season]+" attivo":state.settings.season!==false?"Temi automatici abilitati · palette bloccata":"Temi automatici disattivati"}}
 $("mwSeason").onchange=()=>{state.settings.season=$("mwSeason").checked;save();mwTheme()};$("mwPalette").onchange=()=>{state.settings.palette=$("mwPalette").value;save();mwTheme()};$("mwSearch").onclick=()=>{showSection("transactions");$("txSearch").focus()};mwTheme();window.addEventListener("pageshow",mwTheme);document.addEventListener("visibilitychange",()=>{if(!document.hidden)mwTheme()});setInterval(mwTheme,60000);
-init();setTimeout(()=>{$("mwSplash").classList.add("mw-splash-done");setTimeout(()=>$("mwSplash").hidden=true,250)},650);
+$("mwQuick").onclick=()=>{if(isLocked())return;openModal('<h2>Nuova operazione</h2><p class="modal-sub">Cosa vuoi aggiungere?</p><div class="pwa-add-menu"><button class="btn danger full" id="mwAddExpense">Spesa</button><button class="btn income-btn full" id="mwAddIncome">Entrata</button><button class="btn primary full" id="mwAddRecurring">Ricorrente</button></div>');$("mwAddExpense").onclick=()=>openTransaction(null,"expense");$("mwAddIncome").onclick=()=>openTransaction(null,"income");$("mwAddRecurring").onclick=()=>openRecurring()};
+init().catch(error=>{console.error(error);alert("Impossibile avviare myWallet. I dati non vengono cancellati.");}).finally(()=>setTimeout(()=>{$("mwSplash").classList.add("mw-splash-done");setTimeout(()=>$("mwSplash").hidden=true,250)},400));

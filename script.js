@@ -1,4 +1,4 @@
-const VERSION="1.0.0-beta.7";
+const VERSION="1.0.0-beta.8";
 const STORAGE_KEY="myWalletData";
 const BACKUP_KEY="myWalletBackups";
 const OLD_KEY="expenseAppData";
@@ -56,7 +56,7 @@ function normalize(raw){
   // Compatibility with old v3/v4/v5 records.
   s.transactions=s.transactions.map(t=>({...t,id:t.id||uid(),accountId:t.accountId||"main",note:t.note||"",method:t.method||"Altro",category:t.category||"Altro",description:t.description||"Movimento"}));
   s.recurring=s.recurring.map(r=>({...r,id:r.id||uid(),type:r.type||"income",frequency:r.frequency||"monthly",day:Number(r.day)||1,startDate:r.startDate||r.start_date||today(),active:r.active!==false,category:r.category||"Altro",method:r.method||"Bonifico",accountId:r.accountId||"main"}));
-  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
+  if(!["1.0.0-beta.3","1.0.0-beta.4","1.0.0-beta.5","1.0.0-beta.6","1.0.0-beta.7",VERSION].includes(s.version)){const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);for(const r of s.recurring)if(!r.scheduleFrom)r.scheduleFrom=dateKey(tomorrow)}
   return s;
 }
 const savedWallet=localStorage.getItem(STORAGE_KEY);
@@ -161,9 +161,11 @@ const WALLET_SECTIONS=new Set(["wallet","transactions","accounts","budgets","goa
 function showSection(id){
   if(!TITLES[id]||!$(id))return;
   currentSection=id;
+  if(id==="settings")mwSettingsTab="root";
+  $("mwSectionHeading").hidden=id==="dashboard";
   $("mwBack")?.classList.toggle("hidden",["dashboard","wallet","calendar"].includes(id));
   $("mwBackLabel").textContent=WALLET_SECTIONS.has(id)?"Il mio wallet":id==="changelog"?"Impostazioni":"Home";
-  $("mwSettings").hidden=id!=="dashboard";$("mwSearch").hidden=id!=="dashboard";
+  $("mwSettings").hidden=false;$("mwSearch").hidden=false;$("mwSettings").classList.toggle("active",id==="settings");
   const screen=$(id);screen.classList.remove("mw-enter");
   window.scrollTo(0,0);
   document.querySelectorAll(".section").forEach(s=>s.classList.toggle("active",s.id===id));
@@ -171,10 +173,10 @@ function showSection(id){
 
   document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.mobileTarget===(WALLET_SECTIONS.has(id)?"wallet":id==="calendar"?"calendar":"dashboard");b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   $("pageTitle").textContent=TITLES[id][0];$("pageSubtitle").textContent=TITLES[id][1];
-  if(id==="calendar")renderCalendar();
+  if(id==="calendar")renderCalendar();if(id==="settings")renderSettings();
 }
 document.querySelectorAll(".mobile-nav-item").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.mobileTarget)));
-$("mwBack").onclick=()=>showSection(WALLET_SECTIONS.has(currentSection)?"wallet":currentSection==="changelog"?"settings":"dashboard");
+$("mwBack").onclick=()=>{if(currentSection==="settings"&&mwSettingsTab!=="root"){mwSettingsTab="root";renderSettings();return}showSection(WALLET_SECTIONS.has(currentSection)?"wallet":currentSection==="changelog"?"settings":"dashboard")};
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showSection(b.dataset.go)));
 
 
@@ -189,6 +191,7 @@ function monthForecast(){
   return {projected,forecastBalance:totalBalance()+futureRec-(projected-exp),inc,exp,daysLeft:days-day};
 }
 function renderDashboard(){
+  const hour=new Date().getHours(),greeting=hour<5?"Buonanotte":hour<13?"Buongiorno":hour<18?"Buon pomeriggio":"Buonasera";$("mwGreeting").textContent=greeting+(state.settings.profileName?", "+state.settings.profileName:"");
   const mt=monthTransactions(), pm=monthTransactions(-1), inc=income(mt), exp=expense(mt), sav=inc-exp;
 
   $("totalBalance").textContent=money(totalBalance());
@@ -404,7 +407,7 @@ function buildAlerts(){
 function renderAlerts(){
   const a=buildAlerts();$("alertsList").innerHTML=a.length?a.map(x=>`<div class="alert-card ${x.level}"><div class="alert-icon">${x.level==="danger"?"⚠":x.level==="warn"?"!":"i"}</div><div><strong>${esc(x.title)}</strong><p>${esc(x.text)}</p></div></div>`).join(""):"<div class='empty large'>✓ Nessun avviso. La situazione sembra sotto controllo.</div>";
 }
-function updateBadge(){const n=buildAlerts().length;if($("mwAlertCount"))$("mwAlertCount").textContent=n?`${n} avvisi da controllare`:"Nessun avviso"}
+function updateBadge(){const n=buildAlerts().length;$("mwAlertNumber").textContent=n;$("mwAlertNumber").hidden=!n;if($("mwAlertCount"))$("mwAlertCount").textContent=n?`${n} avvisi da controllare`:"Nessun avviso"}
 
 function renderCategories(){
   const rows=[...state.categories.expense.map(x=>({type:"expense",name:x[0],icon:x[1]})),...state.categories.income.map(x=>({type:"income",name:x[0],icon:x[1]}))];
@@ -414,6 +417,7 @@ function renderCategories(){
 }
 function renderChangelog(){
   $("changelogContent").innerHTML=[
+    ["1.0.0 Beta 8","Layout condiviso",["Intestazione, saluto, barra inferiore e impostazioni allineati a myGarage","Luci nella scheda principale e azioni non flottanti"]],
     ["1.0.0 Beta 7","Navigazione come myGarage",["Tre voci nella barra inferiore","Menu finanziari raccolti in Il mio wallet","Impostazioni dalla Home"]],
     ["1.0.0 Beta 6","Nuova identità visiva",["Logo vettoriale compatto senza deformazioni","Cappellino integrato sulla lettera t","Icona coordinata"]],
     ["1.0.0 Beta 5","Rifinitura grafica e avvio",["Splash screen, neve e luci coordinate con myGarage","Animazioni e navigazione migliorate","Correzioni a ricerca e calendario"]],
@@ -423,9 +427,12 @@ function renderChangelog(){
     ["1.0.0 Beta 1","myWallet: architettura locale",["Dati separati dalla versione precedente","Nessun account o sincronizzazione cloud","Interfaccia mobile con tema smeraldo"]]
   ].map((v,i)=>`<article class="timeline-item ${i===0?"current":""}"><div class="timeline-dot"></div><div class="timeline-card"><div class="timeline-head"><span class="version-pill">${v[0]}</span>${i===0?"<b>VERSIONE ATTUALE</b>":""}</div><h3>${v[1]}</h3><ul>${v[2].map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div></article>`).join("");
 }
-let mwSettingsTab="appearance";
+let mwSettingsTab="root";
 function renderSettings(){
   $("mwProfileName").textContent=state.settings.profileName||"Profilo personale";
+  $("mwProfileCard").hidden=mwSettingsTab!=="root";$("mwSettingsRoot").hidden=mwSettingsTab!=="root";
+  if(currentSection==="settings"){$("pageTitle").textContent=({root:"Impostazioni",appearance:"Aspetto e temi",home:"Personalizza Home",data:"Dati e sicurezza",info:"Informazioni"})[mwSettingsTab];$("pageSubtitle").textContent=mwSettingsTab==="root"?"Preferenze e sicurezza":"";$("mwBack").classList.toggle("hidden",mwSettingsTab==="root");$("mwBackLabel").textContent="Impostazioni"}
+  for(const [input,section,key] of [["mwShowCharts","mwHomeCharts","showCharts"],["mwShowRecent","mwHomeRecent","showRecent"],["mwShowForecast","mwHomeForecast","showForecast"]]){$(input).checked=state.settings[key]!==false;$(section).hidden=!$(input).checked;}
   document.querySelectorAll("[data-settings-group]").forEach(el=>{el.classList.toggle("mw-group-hidden",el.dataset.settingsGroup!==mwSettingsTab)});
   document.querySelectorAll("[data-settings-tab]").forEach(el=>el.classList.toggle("active",el.dataset.settingsTab===mwSettingsTab));
   document.body.classList.toggle("dark",!!state.settings.dark);
@@ -561,8 +568,9 @@ function mwEaster(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),
 function mwTheme(){document.body.classList.toggle("dark",!!state.settings.dark);const d=new Date(),m=d.getMonth()+1,n=d.getDate(),delta=(Date.UTC(d.getFullYear(),m-1,n)-mwEaster(d.getFullYear()))/86400000;let season="";if(state.settings.season!==false){if(m===11&&n>=28||m===12&&n<31)season="christmas";else if(m===12&&n===31||m===1&&n<=2)season="newyear";else if(m===10&&n>=24)season="halloween";else if(delta>=-7&&delta<=1)season="easter"}document.documentElement.dataset.season=season;const meta=document.querySelector("meta[name=theme-color]");if(meta)meta.content=season==="christmas"?(state.settings.dark?"#101715":"#f5f4ed"):state.settings.dark?"#101214":"#f3f5f7";document.documentElement.dataset.palette=state.settings.season!==false?"emerald":state.settings.palette||"emerald";document.querySelectorAll(".mw-season-mark").forEach(el=>el.textContent=({halloween:"🎃",easter:"🥚",newyear:"✦"})[season]||"");if($("mwSeason")){$("mwSeason").checked=state.settings.season!==false;$("mwPalette").value=state.settings.palette||"emerald";$("mwPalette").disabled=state.settings.season!==false;$("mwSeasonStatus").textContent=season?"Tema "+({christmas:"Natale",newyear:"Capodanno",halloween:"Halloween",easter:"Pasqua"})[season]+" attivo":state.settings.season!==false?"Temi automatici abilitati · palette bloccata":"Temi automatici disattivati"}}
 $("mwSeason").onchange=()=>{state.settings.season=$("mwSeason").checked;save();mwTheme()};$("mwPalette").onchange=()=>{state.settings.palette=$("mwPalette").value;save();mwTheme()};$("mwSearch").onclick=()=>{showSection("transactions");const filters=$("txSearch").closest("details");if(filters)filters.open=true;$("txSearch").focus()};mwTheme();window.addEventListener("pageshow",mwTheme);document.addEventListener("visibilitychange",()=>{if(!document.hidden)mwTheme()});setInterval(mwTheme,60000);
 $("mwQuick").onclick=()=>{if(isLocked())return;openModal('<h2>Nuova operazione</h2><p class="modal-sub">Cosa vuoi aggiungere?</p><div class="pwa-add-menu"><button class="btn danger full" id="mwAddExpense">Spesa</button><button class="btn income-btn full" id="mwAddIncome">Entrata</button><button class="btn primary full" id="mwAddRecurring">Ricorrente</button></div>');$("mwAddExpense").onclick=()=>openTransaction(null,"expense");$("mwAddIncome").onclick=()=>openTransaction(null,"income");$("mwAddRecurring").onclick=()=>openRecurring()};
-document.querySelectorAll("[data-settings-tab]").forEach(b=>b.onclick=()=>{mwSettingsTab=b.dataset.settingsTab;renderSettings()});
-$("mwProfileEdit").onclick=()=>{const n=prompt("Nome del profilo",state.settings.profileName||"");if(n!==null){state.settings.profileName=n.trim().slice(0,50);save();renderSettings()}};
+document.querySelectorAll("[data-settings-tab]").forEach(b=>b.onclick=()=>{mwSettingsTab=b.dataset.settingsTab;renderSettings();window.scrollTo(0,0)});
+for(const [id,key] of [["mwShowCharts","showCharts"],["mwShowRecent","showRecent"],["mwShowForecast","showForecast"]])$(id).onchange=()=>{state.settings[key]=$(id).checked;save();renderSettings()};
+$("mwProfileEdit").onclick=()=>{const n=prompt("Nome del profilo",state.settings.profileName||"");if(n!==null){state.settings.profileName=n.trim().slice(0,50);save();renderSettings();renderDashboard()}};
 $("mwClearFilters").onclick=()=>{for(const id of ["txSearch","txFrom","txTo"])$(id).value="";for(const id of ["txType","txAccount","txCategory"])$(id).value="all";renderTransactions()};
 $("mwBackupHistory").onclick=()=>{let arr=[];try{arr=JSON.parse(localStorage.getItem(BACKUP_KEY)||"[]")}catch{}openModal("<h2>Backup precedenti</h2>"+(arr.length?arr.map((b,i)=>'<div class="mw-backup-row"><span>'+esc(new Date(b.at).toLocaleString("it-IT"))+'</span><button class="btn secondary" data-restore="'+i+'">Ripristina</button></div>').join(""):"<p>Nessun backup disponibile.</p>"));$("modalContent").querySelectorAll("[data-restore]").forEach(b=>b.onclick=()=>{if(!confirm("Ripristinare il backup selezionato?"))return;const selected=arr[Number(b.dataset.restore)];if(!selected?.data)return;backup();state=normalize(JSON.parse(JSON.stringify(selected.data)));save();$("modal").classList.add("hidden");if(state.settings.pinHash)showLock();else renderAll()})};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")$("modal").classList.add("hidden")});
